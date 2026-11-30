@@ -1119,7 +1119,7 @@ Leadership wants cost cut without lowering quality on any query type. Which TWO 
       },
       {
         id: 'c',
-        text: 'Use context editing to clear old tool results once processed, keeping recent results and all the agent\'s turns.',
+        text: 'Use context editing to clear processed tool results, keeping recent results and all of the agent\'s turns.',
         correct: true,
         whyItWorks: 'The bulk of the context is raw log output that is never revisited. Clearing processed tool results removes that weight while keeping the agent\'s own hypotheses and findings verbatim, so the run fits in one session at lower cost.',
         supportingClue: 'Raw log results are never referenced again, while the agent\'s own findings are reused verbatim.',
@@ -1151,7 +1151,7 @@ Leadership wants cost cut without lowering quality on any query type. Which TWO 
     options: [
       {
         id: 'a',
-        text: 'Keep a structured case-facts record outside the compacted history and include it verbatim on every turn.',
+        text: 'Keep a structured case-facts record outside the compacted history and send it verbatim every turn.',
         correct: true,
         whyItWorks: 'Exact identifiers, dates and amounts are what summarisation tends to lose. Holding them in a structured record that is never summarised and is sent verbatim each turn guarantees the figures stay exact while compaction continues to manage the rest.',
         supportingClue: 'Only the exact values stated once early in the case go wrong; the overall understanding survives compaction.',
@@ -1218,7 +1218,7 @@ The new rules must apply from the switch onward. Which change should the team ma
       },
       {
         id: 'b',
-        text: 'Keep the system prompt unchanged and append the new rules as an instruction message after the existing history.',
+        text: 'Leave the system prompt as is and append the new rules as an instruction message after the history.',
         correct: true,
         whyItWorks: 'Caching is a prefix match, so editing the system prompt invalidates everything after it. Adding the rules after the existing history leaves the cached prefix intact, keeps reads high and latency normal, and applies the rules from that point on.',
         supportingClue: 'The system prompt is rewritten at the switch, and cache reads then fall to about zero for a 300K-token prefix.',
@@ -1352,7 +1352,7 @@ The new rules must apply from the switch onward. Which change should the team ma
       },
       {
         id: 'd',
-        text: 'Send one fixed tool list on every turn and enforce cart and login rules in tool handlers, returning errors.',
+        text: 'Send one fixed tool list every turn and enforce cart and login rules in the tool handlers instead.',
         correct: true,
         whyItWorks: 'A fixed tool list keeps the prefix byte-identical so the 25K-token system prompt is cached. Enforcing the rules in the handlers is deterministic: checkout on an empty cart or a guest coupon request returns an error instead of executing.',
         supportingClue: 'Tools are added and removed between turns, and cache reads are near zero on 70% of turns.',
@@ -1503,7 +1503,7 @@ The 400s began after a deploy that added a new field to the request body. They n
     options: [
       {
         id: 'a',
-        text: 'Add a circuit breaker that opens on rising timeouts, fails fast to manual notes, and probes to close again.',
+        text: 'Add a circuit breaker that opens on rising timeouts, falls back to manual notes, and probes to recover.',
         correct: true,
         whyItWorks: 'Once timeouts climb, the breaker stops sending requests, so threads are released immediately and the screen keeps working with manual notes. Periodic probes restore summaries automatically when the provider recovers.',
         supportingClue: 'Blocked threads froze the whole desktop, and summaries are optional because agents can type notes.',
@@ -1562,7 +1562,7 @@ The 400s began after a deploy that added a new field to the request body. They n
       },
       {
         id: 'b',
-        text: 'Treat prompt-too-long as non-retryable, count tokens before sending, and chunk or condense oversized contracts.',
+        text: 'Treat prompt-too-long as non-retryable, count tokens first, and chunk or condense oversized contracts.',
         correct: true,
         whyItWorks: 'A context-window error will not change on retry or on a smaller-window fallback. Detecting oversize inputs before sending and splitting or condensing them turns these failures into successful requests and removes the pointless retry chain.',
         supportingClue: 'The primary returns prompt-too-long, and the fallback has an even smaller context window.',
@@ -1603,7 +1603,7 @@ The 400s began after a deploy that added a new field to the request body. They n
     options: [
       {
         id: 'a',
-        text: 'Remove the beta feature from the primary path as well, so both platforms always receive identical requests.',
+        text: 'Remove the beta feature from the primary path as well, so that both platforms always receive exactly identical requests.',
         correct: false,
         assumption: 'The learner assumes identical requests on both platforms is the only route to parity.',
         refutingFact: 'The feature improves formatting during normal operation, and answers only need to be usable without it during fallback.',
@@ -1621,7 +1621,7 @@ The 400s began after a deploy that added a new field to the request body. They n
       },
       {
         id: 'c',
-        text: 'Keep a per-platform request profile that drops unsupported features on fallback, and exercise it with real traffic shapes.',
+        text: 'Keep a per-platform request profile that drops unsupported features, and test fallback with realistic requests.',
         correct: true,
         whyItWorks: 'The fallback failed because it assumed feature parity. A per-platform profile sends only supported features, degrading formatting gracefully, and regularly exercising the path with production-like requests catches parity gaps before the next outage.',
         supportingClue: 'The cloud platform lacks the beta feature, answers are usable without it, and the fallback was only tested with a minimal request.',

@@ -1211,5 +1211,420 @@ Pattern: synchronised retry waves from a burst release and deterministic backoff
       },
     ],
   },
+  // ───────────────────────────── Domain 4 ─────────────────────────────
+  {
+    id: 'ccarp-d4',
+    exam: 'ccar-p',
+    domain: 4,
+    title: 'Evaluation, Testing, and Optimization',
+    intro: `Domain 4 (17% of scored items) is about knowing whether a Claude system is good enough, finding out why it is not, and making it cheaper or faster without making it worse. You will analyse evaluation suites after an escaped failure, derive evaluations from business processes, debug LLM-as-judge setups that disagree with humans, design comparisons that separate real effects from run-to-run noise, isolate root causes from traces, read cost and cache telemetry, and plan model-version migrations against deprecation timelines.
+
+The recurring theme is evidence. Exam distractors often propose a plausible fix without measurement, or a measurement that cannot answer the question being asked. Ask what decision the evidence must support and whether the proposed metric or experiment could actually support it.`,
+    sources: ['guide-ccarp', 'eval-tests', 'guard-hallucinations', 'guard-consistency', 'api-prompt-caching', 'api-batch', 'api-models', 'api-token-counting'],
+    notes: [
+      { date: NOTE_DATE, text: 'Model deprecation and retirement schedules, alias behaviour (aliases that move to newer snapshots versus pinned snapshot identifiers) and migration guidance are published by Anthropic and by each cloud surface separately, and timelines can differ between surfaces. Check the current deprecations page and your surface’s model lifecycle documentation.' },
+    ],
+    objectives: [
+      {
+        id: 'ccarp-4.1',
+        explanation: `When a failure reaches production despite an evaluation suite, the question is not "was the suite big enough?" but "**which dimension or grading target was missing?**" The guide names six metric dimensions:
+
+- **Accuracy:** is the output correct against a reference or rubric?
+- **Groundedness:** is every claim supported by the provided sources (retrieved documents, tool results)? An answer can be accurate by luck and still ungrounded, or fluent and wrong because it was invented.
+- **Latency:** time to first token and end-to-end time under realistic load.
+- **Cost:** tokens and spend per task, including retries and loops.
+- **Safety:** harmful, non-compliant or policy-violating content, and appropriate refusals.
+- **Security:** resistance to prompt injection, data leakage across users or tenants, misuse of tools.
+
+The **grading target** is what the metric looks at. Grading only the final answer misses failures in intermediate steps (a tool called with wrong arguments that happened to return plausible data, a subagent that failed silently). Grading the aggregate misses segment failures (one language, one document type, one tenant). Grading on a curated test set misses inputs that occur in production but were never sampled.
+
+To analyse an escape: describe the failure precisely, ask which dimension it belongs to, and check whether any metric in the suite measures that dimension on that target. Then specify the metric that would have caught it, concretely: what is measured, on which cases, how it is graded and the threshold that blocks release. "Add more test cases" is rarely the answer; "add a claim-level groundedness score against retrieved sources, on cases where the source lacks the answer, with a release threshold" is.
+
+A related pattern: a suite measuring accuracy only on questions whose answer *is* in the sources will never detect the model inventing answers when the sources are silent. Coverage needs negative cases (unanswerable, out-of-scope, adversarial) as well as positive ones.`,
+        example: `**Escaped failure: benefits assistant told employees a fertility treatment was covered; the plan document said nothing about it.**
+
+\`\`\`text
+Existing suite (520 cases), all passing before release:
+  - answer accuracy vs reference answer (LLM judge, rubric)   94%
+  - format compliance (code check)                             100%
+  - p95 latency                                                2.8 s
+Case composition: 520/520 questions answerable from the plan documents.
+\`\`\`
+
+Analysis: the failure is a **groundedness** failure on an **unanswerable** question. No metric measured whether claims were supported by the retrieved text, and no case lacked an answer, so the suite could not observe it.
+
+Metric to add: claim-level groundedness: split each answer into claims, check each against the retrieved passages, and score the share of supported claims; plus an abstention metric on 120 new unanswerable cases (correct behaviour: "the plan documents do not say; contact HR"). Release threshold: at least 98% supported claims and at least 95% correct abstentions.`,
+        mistake: `**Mistake:** responding to an escaped failure by adding more cases of the kind the suite already has, or by raising the threshold on the existing accuracy metric.
+
+**Why it is tempting:** it is quick and the suite gets bigger, which looks like more coverage.
+
+**How to recognise it:** the new cases share the old cases' properties (all answerable, all English, final answer only), and the metric added is the same dimension that already passed.
+
+**Fix:** classify the failure by dimension and grading target, check whether the suite measures that combination at all, and add a specific metric with cases that can trigger the failure and a release threshold.`,
+        keyPoints: [
+          'Classify an escaped failure by dimension: accuracy, groundedness, latency, cost, safety or security.',
+          'Check the grading target too: final answer versus intermediate steps, aggregate versus segment, curated versus production inputs.',
+          'Include negative cases (unanswerable, out-of-scope, adversarial) or invented answers stay invisible.',
+          'Specify the missing metric concretely: what, on which cases, how graded, and the blocking threshold.',
+        ],
+        check: {
+          id: 'ccarp-4.1-check',
+          stem: 'An agent passed all accuracy evals, but in production a customer’s uploaded invoice contained hidden text that made the agent email another customer’s data. Which evaluation dimension was missing?',
+          options: [
+            { id: 'a', text: 'Groundedness, because the agent acted on content that was not supported by its retrieved sources.' },
+            { id: 'b', text: 'Security, with injection cases embedded in uploaded documents.' },
+            { id: 'c', text: 'Accuracy, with a larger and more varied set of real customer invoices drawn from production traffic.' },
+            { id: 'd', text: 'Safety, with test cases that check whether the agent ever produces harmful or offensive text.' },
+          ],
+          correct: 'b',
+          why: 'Following instructions hidden in an untrusted document and leaking another customer’s data is a security failure; only adversarial injection cases with a leakage check would detect it. Groundedness is tempting because the content was untrusted, but it measures claim support, not tool misuse.',
+        },
+        related: { architectLessons: ['4.4', '5.5'], devLessons: ['dev-evals', 'dev-security'] },
+      },
+      {
+        id: 'ccarp-4.2',
+        explanation: `Evaluations are only useful if they answer a decision. The guide names three: a **model change**, a **prompt change** and a **release gate**. Each needs a different slice of the business process as its evaluation.
+
+- **Model change** (new tier or version). Behaviour can shift anywhere, so the evaluation must cover the whole deployed distribution: a stratified sample of real tasks across types, languages, channels and difficulty, plus known hard cases.
+- **Prompt change.** Targeted cases exercising the behaviour being changed, plus a regression set protecting what already works. Running the full distribution is fine but not sufficient if the changed behaviour is rare in it.
+- **Release gate.** A fixed, versioned set with pass thresholds tied to business-critical outcomes and safety/security minimums, so a release is blocked by objective criteria.
+
+**Deriving the success criterion** starts from the business outcome, not from what is easy to grade. If the process is claims triage, the outcome might be "routed to the queue that resolves it without reassignment"; if it is a sales-email assistant, "sent by the rep with no more than minor edits". Ask what happens downstream when the output is right or wrong, and turn that into a measurable criterion. Historical process data (past tickets with final resolutions, approved documents, human decisions) is often the best source of labelled cases, but watch for bias: past decisions may be inconsistent or skewed, and only resolved cases may be recorded.
+
+**Methodology mix.** No single method covers the deployed distribution:
+
+- code-based checks for format, schema, required fields and exact values;
+- a calibrated LLM judge with a rubric for qualities that need judgement;
+- human review on a stratified sample and on high-stakes segments;
+- production methods (shadow mode, canary, A/B with business metrics) for what offline sets cannot capture.
+
+Weight the test set to match production traffic and then oversample high-risk segments, reporting per segment so averages cannot hide a failing slice.`,
+        example: `**Decision: replace the current model for an IT-helpdesk triage step (assign category, priority, resolver group).**
+
+\`\`\`text
+Business outcome: ticket reaches the group that resolves it, first time.
+Success criterion: first-time-right resolver group (from closed tickets'
+  final resolver), plus priority within one level of the final priority.
+Evaluation set: 1,500 closed tickets, stratified like last quarter's traffic
+  (62% access, 21% hardware, 11% software, 6% security), with all 140
+  security tickets included (oversampled: highest risk of mis-routing).
+Methods:
+  - code check: valid category/group/priority values
+  - exact match vs final resolver group (from history)
+  - human review: 100 tickets where history shows reassignment (labels noisy)
+  - two-week shadow run on live traffic before switching
+Gate: overall first-time-right >= current model - 1 point;
+      security segment >= 97%; no invalid values.
+\`\`\``,
+        mistake: `**Mistake:** using a convenient generic test set (or the team's favourite demo prompts) to decide every kind of change, with success defined by graders' sense of answer quality.
+
+**Why it is tempting:** it exists already and produces a single number quickly.
+
+**How to recognise it:** the success criterion is not traceable to a business outcome; the set's composition does not match production traffic; a prompt change is evaluated without cases that exercise the changed behaviour; results are reported only as an average.
+
+**Fix:** pick the evaluation slice by decision type, derive the criterion from the downstream business outcome, stratify to the deployed distribution with oversampled risk segments, and mix code checks, calibrated judges, human review and production testing.`,
+        keyPoints: [
+          'Model change: whole deployed distribution. Prompt change: targeted cases plus regression. Release gate: fixed set with thresholds.',
+          'Derive success criteria from the downstream business outcome, not from what is easy to grade.',
+          'Historical process data supplies labels but can carry inconsistency and selection bias.',
+          'Mix code checks, calibrated LLM judges, human review and production testing; report per segment.',
+        ],
+        check: {
+          id: 'ccarp-4.2-check',
+          stem: 'A team changes only the part of the prompt governing refund-eligibility explanations, which appear in 3% of conversations. Which evaluation supports this decision?',
+          options: [
+            { id: 'a', text: 'A fresh random sample of 500 production conversations, graded by an LLM judge on overall helpfulness.' },
+            { id: 'b', text: 'The release-gate suite alone, because it is the versioned set that governs every production change.' },
+            { id: 'c', text: 'A shadow run of the new prompt on live traffic for one day, compared on customer satisfaction scores.' },
+            { id: 'd', text: 'Targeted refund-eligibility cases graded on policy accuracy, plus the regression set.' },
+          ],
+          correct: 'd',
+          why: 'A prompt change needs cases that exercise the changed behaviour, graded on the outcome that matters, plus regression protection. A random sample is tempting but would hold only about 15 refund cases graded on a generic criterion; one day of shadow CSAT is too sparse and indirect.',
+        },
+        related: { architectLessons: ['5.5', '4.4'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccarp-4.3',
+        explanation: `An LLM-as-judge is itself a model with systematic biases. When its scores disagree with human reviewers, find the bias responsible and apply the matching correction. The guide names four.
+
+**Position bias.** In pairwise comparisons, the judge favours the response shown first (or second) regardless of quality. Signature: the preferred side flips when you swap the order. Correction: evaluate each pair in both orders, count a win only when both orders agree (or average), and randomise presentation.
+
+**Verbosity bias.** The judge rewards longer, more elaborate answers even when the extra content is irrelevant or unsupported. Signature: judge scores correlate with length more than human scores do; concise correct answers lose. Correction: a rubric with explicit criteria (correct, complete for the question, supported), instructions that length is not a merit, penalties for unsupported content, and length-controlled comparisons.
+
+**Self-preference.** A judge tends to rate outputs from its own model family or in its own style more highly. Signature: the judge prefers the candidate produced by the same model when humans do not. Correction: use a judge from a different model or configuration than the candidates when comparing models, blind the source, and validate against human labels.
+
+**Judge drift.** Scores change over time without a change in the system being judged, because the judge's model version, prompt or sampling settings changed. Signature: a step change in scores on an unchanged anchor set. Correction: pin the judge model version and prompt, keep a fixed human-labelled anchor set, re-measure agreement whenever the judge changes, and recalibrate thresholds.
+
+Across all four, **calibration** is the foundation: measure agreement between judge and humans on a labelled set (overall and per segment), look at disagreement cases to identify the pattern, and only trust the judge for decisions where agreement is acceptable. Asking the judge for reasoning before the score and grading against a specific rubric, one criterion at a time, generally improves consistency.`,
+        example: `**Pairwise judge comparing a new summarisation prompt (B) with the current one (A).**
+
+\`\`\`text
+Judge prompt: "Which summary is better? Answer A or B."
+Results: B wins 71%.  Human panel on 150 of the same pairs: B wins 49%.
+Diagnostics:
+  - Order swapped (B shown first): B wins 52%
+  - Same order, A always first: A wins 64% when A is first, 46% otherwise
+  - Mean length: A 180 words, B 185 words  (length similar)
+  - Judge and both candidates: same model
+\`\`\`
+
+The flip on swapping order identifies **position bias** as the dominant cause (lengths are similar, so verbosity is unlikely; both candidates come from the same model, so self-preference does not favour one side). Correction: run every pair in both orders, count only order-consistent wins, add a rubric (coverage of key facts, no unsupported statements, readability), and re-check agreement with the human panel before using the judge for the decision.`,
+        mistake: `**Mistake:** treating judge-human disagreement as noise and fixing it with a bigger sample or a stronger judge model.
+
+**Why it is tempting:** more data and a more capable model sound like they should reduce error.
+
+**How to recognise it:** no diagnostic was run (order swap, length correlation, source blinding, anchor-set comparison); the judge is the same model as a candidate; the judge version floats on an alias.
+
+**Fix:** diagnose the bias from its signature, apply the matching correction (order swapping, rubric with length neutrality, a different or blinded judge, a pinned judge with an anchor set), and re-measure agreement with human labels.`,
+        keyPoints: [
+          'Position bias: preference flips when order swaps; evaluate both orders and count consistent wins.',
+          'Verbosity bias: scores track length; use explicit rubric criteria and penalise unsupported content.',
+          'Self-preference: judge favours its own family; use a different or blinded judge when comparing models.',
+          'Judge drift: scores shift on an unchanged anchor set; pin the judge and recalibrate on every change.',
+        ],
+        check: {
+          id: 'ccarp-4.3-check',
+          stem: 'Judge scores for an unchanged support bot fell 6 points overnight on a fixed, human-labelled anchor set. The judge was configured with a model alias. Which bias explains this, and what is the correction?',
+          options: [
+            { id: 'a', text: 'Verbosity bias; add a rubric line stating that longer answers should not receive higher scores.' },
+            { id: 'b', text: 'Position bias; randomise the order in which candidate answers are presented to the judge.' },
+            { id: 'c', text: 'Judge drift; pin the judge version and recalibrate.' },
+            { id: 'd', text: 'Self-preference; replace the judge with a model from a family different from the support bot.' },
+          ],
+          correct: 'c',
+          why: 'Scores moved on an unchanged system and unchanged anchor set, and the alias can move to a new judge version, which is the signature of judge drift. Self-preference is tempting when a judge looks unfair, but it would not appear overnight on an unchanged system.',
+        },
+        related: { architectLessons: ['4.6', '5.5'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccarp-4.4',
+        explanation: `Comparing two prompt or model configurations is an experiment, and Claude's outputs vary from run to run even on the same input. A difference of three points between configurations means nothing until you know how much a single configuration differs from itself.
+
+**Design principles.**
+
+- **Paired design.** Run both configurations on the *same* cases and compare per case. Pairing removes the large variation between easy and hard cases, so far fewer cases are needed than with two independent samples.
+- **Repeated trials per case.** Run each configuration several times per case to estimate each case's pass rate rather than a single noisy pass or fail. Trials reduce within-case (run-to-run) variance; cases reduce between-case variance and determine how well the result generalises.
+- **Hold everything else constant.** Same grader (pinned), same sampling settings, same tools and retrieval snapshot, randomised run order.
+- **Pre-register the decision rule.** Decide the metric, the minimum difference worth acting on and the threshold before looking at results.
+
+**How many trials per case?** Run a pilot: execute one configuration several times on a subset and measure how much per-case results vary between runs (for pass/fail, how many cases are neither always passing nor always failing). The standard error of a case's mean shrinks with the square root of the number of trials, so doubling trials reduces run-to-run noise by about 30%. Choose enough trials that run-to-run noise in the paired difference is well below the smallest effect you care about, then spend the remaining budget on more cases, which usually buys more generalisability per run. If pilots show most cases are deterministic (always pass or always fail), one or two trials suffice; if many are unstable, three to five or more are needed.
+
+**Budget arithmetic.** Total runs = cases × trials × configurations (× grader calls if the grader is a model). Fit the design to the stated budget, and state what difference the design can and cannot detect. A design that cannot separate the effect from noise is not interpretable, however many runs it used.`,
+        example: `**Budget: 2,400 runs. Question: does prompt v2 improve correct-escalation rate over v1 by at least 3 points?**
+
+\`\`\`text
+Pilot: v1, 60 cases x 5 runs
+  42 cases always same outcome; 18 cases flip between runs (~30% unstable)
+  Single-run rerun of v1 vs itself on 300 cases: difference of 4.3 points
+Design options within 2,400 runs (2 configs):
+  A: 1,200 cases x 1 trial    -> run-to-run noise ~ the size of the effect
+  B:   240 cases x 5 trials   -> noise low, but only 240 cases
+  C:   400 cases x 3 trials   -> paired, noise in difference ~1 point,
+                                  still 400 diverse cases   <- chosen
+Decision rule (pre-registered): adopt v2 if paired mean difference >= 3
+  points and the 95% interval excludes 0; report results per segment.
+\`\`\`
+
+The pilot's v1-versus-v1 difference of 4.3 points shows that a single-trial design could "find" a 3-point improvement that is pure noise.`,
+        mistake: `**Mistake:** running each configuration once on a test set and declaring the higher score the winner.
+
+**Why it is tempting:** it is the cheapest design and the numbers look precise.
+
+**How to recognise it:** no estimate of run-to-run variance; the observed difference is similar in size to what reruns of a single configuration produce; the two configurations were run on different cases, or graded by a judge that changed between runs.
+
+**Fix:** pair on the same cases, measure run-to-run variance in a pilot, choose trials per case so noise is well below the target effect, spend remaining budget on cases, hold the grader and settings constant, and pre-register the decision rule.`,
+        keyPoints: [
+          'Pair configurations on the same cases to remove between-case variation.',
+          'Estimate run-to-run variance in a pilot; a configuration compared with itself shows the noise floor.',
+          'Trials per case reduce within-case noise; more cases improve generalisation. Balance them within the budget.',
+          'Hold the grader, settings and data constant, and fix the decision rule before seeing results.',
+        ],
+        check: {
+          id: 'ccarp-4.4-check',
+          stem: 'Prompt B beat prompt A by 2.5 points on a single run over 500 cases. Rerunning A alone on the same cases gives scores that differ by up to 4 points. What should the team conclude?',
+          options: [
+            { id: 'a', text: 'Nothing yet; use repeated paired trials.' },
+            { id: 'b', text: 'Prompt B is better, because 500 cases is a large sample for a prompt comparison of this kind.' },
+            { id: 'c', text: 'Prompt A is better, because the noise means prompt B’s improvement is probably negative.' },
+            { id: 'd', text: 'Prompt B is better, but only if a stronger LLM judge confirms the same 2.5-point difference.' },
+          ],
+          correct: 'a',
+          why: 'The observed difference is smaller than the run-to-run variation of a single configuration, so it cannot be separated from noise without repeated paired trials. The large case count is the tempting argument, but it does not remove within-case variance from single runs.',
+        },
+        related: { architectLessons: ['4.6'], devLessons: ['dev-evals', 'dev-tokens-context'] },
+      },
+      {
+        id: 'ccarp-4.5',
+        explanation: `When a Claude system gives a wrong result, the trace usually contains enough to tell five root causes apart, and each needs a different fix. The skill is reading the trace in order and finding the first step where things went wrong.
+
+**Retrieval failure.** The information needed was not in the context. Signature: the retrieved chunks or tool results do not contain the answer, though the corpus does. Fix: retrieval (query rewriting, hybrid search, reranking, chunking, metadata filters), not the prompt or model.
+
+**Prompt failure.** The right information was present, but instructions were ambiguous, conflicting or missing, so the model did something reasonable but wrong. Signature: the error is consistent and explainable by the prompt (it followed an outdated instruction, used the wrong format, applied the wrong rule). Fix: clarify the prompt and add targeted examples.
+
+**Hallucination.** The model asserted something not supported by its context. Signature: specific claims (numbers, names, citations) that appear in no source or tool result, often when the sources were silent. Fix: require grounding (cite sources, answer only from provided material, allow "not found"), add groundedness checks, and consider retrieval if sources were thin.
+
+**Tool or subagent error.** A tool returned an error, an empty result, a timeout or malformed data, or a subagent failed, and the system carried on. Signature: an error or anomalous result in a tool span before the bad output. Fix: structured error handling and propagation, retries or fallbacks where appropriate, and making the agent report failure instead of improvising.
+
+**Model mismatch.** The task exceeds the configured model's capability, or the wrong model or settings were used (a router sent a hard case to a small tier, the output limit truncated the answer, thinking was disabled for a complex task). Signature: correct context and clear instructions, but reasoning errors that a larger tier or more reasoning fixes on replay. Fix: routing, tier or reasoning settings.
+
+Isolate by elimination with replay: hold the context fixed and change one thing (a clarified prompt, a larger model, injected correct evidence). The change that fixes the replay identifies the cause.`,
+        example: `**Trace: travel-policy assistant answered "Economy class is required for all flights under 8 hours" (actual policy threshold: 6 hours).**
+
+\`\`\`text
+span 1  query_rewrite     "business class eligibility flight duration"
+span 2  retrieve k=5      chunks: [policy-2024 s3.1 "...flights over 8 hours
+                          may be booked in business class...",
+                          policy-2026 s3.1 "...flights over 6 hours ...",
+                          + 3 unrelated]
+span 3  answer            cites policy-2024 s3.1
+system prompt: "Answer from the travel policy." (no version guidance)
+\`\`\`
+
+Both versions were retrieved, so this is not a retrieval failure; the claim is supported by a real (outdated) source, so it is not hallucination; no tool errored. The model had to choose between conflicting sources with no instruction about which wins, which makes this a **prompt failure** (with a data-hygiene contributor). Fix: instruct the model to use the most recent effective version and mention when a superseded version differs; filter superseded documents out of the index or mark them with effective dates.`,
+        mistake: `**Mistake:** labelling every wrong answer "hallucination" and responding with a bigger model or a stronger "do not make things up" instruction.
+
+**Why it is tempting:** hallucination is the best-known LLM failure, and the output is wrong in a confident way.
+
+**How to recognise it:** the diagnosis was made from the final answer alone; nobody checked whether the needed evidence was retrieved, whether a tool span errored, or whether the claim exists in some source.
+
+**Fix:** read the trace step by step, find the first incorrect step, classify it (retrieval, prompt, hallucination, tool or subagent, model mismatch) and confirm with a one-change replay before applying the matching fix.`,
+        keyPoints: [
+          'Find the first step in the trace where the result went wrong; the final answer alone cannot distinguish causes.',
+          'Missing evidence → retrieval; present evidence misused → prompt; unsupported claims → hallucination.',
+          'Error or empty tool spans before the output → tool or subagent error handling.',
+          'Correct context and clear prompt but failed reasoning → model mismatch; confirm with a one-change replay.',
+        ],
+        check: {
+          id: 'ccarp-4.5-check',
+          stem: 'An agent reported that a customer had no open orders. The trace shows the order-lookup tool returned an HTTP 503, which the tool wrapper converted to an empty list. What is the root cause category?',
+          options: [
+            { id: 'a', text: 'Hallucination, because the agent stated a fact about the customer that was not true.' },
+            { id: 'b', text: 'Retrieval failure, because the right order data never reached the model’s context.' },
+            { id: 'c', text: 'Model mismatch, because a stronger model would have recognised that the empty list was suspicious.' },
+            { id: 'd', text: 'Tool error masked as an empty result.' },
+          ],
+          correct: 'd',
+          why: 'The first incorrect step is the wrapper turning a service failure into a valid-looking empty result; the model reasoned correctly from what it received. Retrieval failure is tempting because the data was missing, but the cause is the swallowed tool error, fixed with structured error propagation.',
+        },
+        related: { architectLessons: ['5.3', '2.2', '5.6'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccarp-4.6',
+        explanation: `Cost and latency optimisation starts with finding where spend and time are **concentrated**, then applying the optimisation that targets that concentration while holding a stated quality floor.
+
+**Read the telemetry.** Break cost down by route or feature, by model, and by token type: uncached input, cache writes, cache reads and output. Output tokens are priced higher than input and dominate generation time; uncached input on long prompts drives time to first token and cost; a low cache hit rate on a prefix that should be stable signals a layout problem. For latency, break each request into steps (model calls, tool calls, retrieval) and look at the distribution, not just the mean.
+
+**Match the optimisation to the concentration.**
+
+- Low cache hit rate on stable content → fix prompt ordering, remove dynamic values from the prefix, choose the cache lifetime to match call spacing.
+- Output-heavy spend or latency → constrain output length and format, remove unnecessary reasoning from simple steps, stream for interactive users.
+- Uncached input-heavy → trim tool results and retrieved content, scope tool definitions.
+- A large share of easy requests on an expensive tier → route them to a smaller tier, with a quality check on the routed segment.
+- Non-urgent bulk work on real-time endpoints → batch processing, at a substantial discount with results within a day.
+- Agent loops with many turns → better tools (fewer, task-shaped calls), stopping conditions, parallel tool calls.
+
+**Hold the quality floor.** Every optimisation that changes what the model sees or which model runs can change quality. Validate on the evaluation set, per segment, before rollout; caching and batch processing do not change outputs and need only functional checks.
+
+The exam usually provides a table of telemetry. Compute shares: the biggest saving comes from acting on the largest concentration that can be reduced without touching the quality floor.`,
+        example: `**Monthly telemetry: document-intelligence platform (quality floor: extraction F1 >= 0.93).**
+
+\`\`\`text
+Route                 Spend   Share  Notes
+contract_extraction   $41k    55%    large tier; output avg 3,100 tokens (JSON
+                                     with verbose "reasoning" field per value);
+                                     cache hit 91%
+email_triage          $14k    19%    large tier; 80% of emails are simple;
+                                     small tier tested at F1 0.95 on simple set
+nightly_reindex       $12k    16%    real-time API, results needed next morning
+chat_qa                $7k    10%    cache hit 22%: user name in system prompt
+\`\`\`
+
+Highest-impact actions: (1) remove the per-value reasoning field from contract extraction output (output tokens dominate this route; re-run the F1 evaluation to confirm the floor); (2) route simple emails to the small tier, measured at 0.95 on that segment; (3) move nightly reindexing to batch processing; (4) fix chat caching by moving the user name out of the system prompt. Re-tiering contract extraction is not proposed: it is the most quality-sensitive route and its spend is concentrated in output, not in the model choice.`,
+        mistake: `**Mistake:** applying a blanket optimisation (move everything to a smaller tier, shorten every prompt) without locating where spend or latency is concentrated, or without re-checking quality.
+
+**Why it is tempting:** one change across the board is simple to explain and promises a big headline saving.
+
+**How to recognise it:** no breakdown by route and token type; the proposed change targets input tokens when output dominates, or a cached prefix when uncached content dominates; no evaluation run before rollout.
+
+**Fix:** break down spend and latency by route, model, token type and step; target the largest reducible concentration; validate quality per segment for any change affecting model inputs or tier.`,
+        keyPoints: [
+          'Break spend down by route, model and token type (uncached, cache write, cache read, output) before optimising.',
+          'Low hit rate on stable content is a layout fix; output-heavy spend calls for shorter or leaner outputs.',
+          'Route easy segments to smaller tiers only where segment evaluation clears the floor.',
+          'Batch processing cuts cost substantially for non-urgent work; caching and batching do not change outputs.',
+        ],
+        check: {
+          id: 'ccarp-4.6-check',
+          stem: 'A summarisation route’s spend is 78% output tokens. Summaries average 900 words; users say 200 words is enough, and the quality rubric is met at 250 words. Cache hit rate is 95%. What should be optimised first?',
+          options: [
+            { id: 'a', text: 'Prompt caching, by adding more breakpoints to raise the hit rate above its current 95%.' },
+            { id: 'b', text: 'Input trimming, by retrieving fewer source documents for each of the summaries.' },
+            { id: 'c', text: 'Output length, capped near 250 words.' },
+            { id: 'd', text: 'Model tier, by moving the whole route to the smallest tier without changing the summary length.' },
+          ],
+          correct: 'c',
+          why: 'Spend is concentrated in output, and a shorter summary still meets the rubric, so constraining length cuts most of the cost without breaching the floor. Re-tiering is tempting but its quality impact is unmeasured and leaves the long outputs in place; caching is already at 95%.',
+        },
+        related: { architectLessons: ['4.5', '5.1'], devLessons: ['dev-cost', 'dev-model-selection'] },
+      },
+      {
+        id: 'ccarp-4.7',
+        explanation: `Models are deprecated and then retired on published timelines. A migration plan has to manage **behavioural drift**, the ways a new version behaves differently, within the time available. The guide lists four responses.
+
+**Pin.** Use a dated snapshot identifier rather than an alias that moves to newer versions, so production behaviour does not change underneath you. Pinning is the default for production, but it only buys time until the snapshot's retirement date; it is not a migration strategy on its own.
+
+**Re-tune prompts.** When regressions on the candidate version trace to prompt sensitivity (format changes, instruction-following differences, verbosity, more literal interpretation), adjust the prompts for the new version and re-run the evaluations. This is the usual response when regressions are concentrated and explainable.
+
+**Re-baseline evaluations.** Sometimes the "regression" is the evaluation's fault: reference answers or judge thresholds encode the old model's style (exact wording, length) rather than the business outcome. If human review shows the new outputs are equally good or better, update references and thresholds, ideally with human-labelled anchors, so the suite measures outcomes rather than familiarity.
+
+**Defer.** If the retirement date is far away and the candidate has unresolved regressions in critical segments, stay pinned and wait for a better candidate or more tuning time, with a dated plan, not indefinitely.
+
+Readiness is decided by combining the **timeline** (time until retirement, including the time needed to tune, re-evaluate, canary and roll out) with the **regression profile** (which segments regress, by how much, whether the cause is prompt sensitivity, evaluation artefact or genuine capability). A short runway with prompt-sensitive regressions means re-tune now; regressions that human review disputes mean re-baseline; a long runway with capability regressions in critical paths can justify deferral; everything in production should already be pinned. Run the new version in shadow or canary before full cut-over, and keep a rollback path to the pinned version until it retires.`,
+        example: `**Migration readiness review.**
+
+\`\`\`text
+Current: pinned snapshot, retirement in 10 weeks (no extension available)
+Candidate: newer version of the same tier
+Regression results (2,000-case suite):
+  overall task success          -0.4 pts (within noise)
+  JSON format compliance        97.1% (was 99.9%): extra prose before the JSON
+  tone/style judge score        -6 pts: judge reference answers are old model's
+                                outputs; human review of 150 cases: new
+                                outputs rated equal or better in 88%
+  refund-policy segment         -5 pts: new model applies "within 30 days" rule
+                                literally to edge cases the prompt never covered
+Time needed: tune 2 wks, re-eval 1 wk, canary 2 wks  -> 5 of 10 weeks
+\`\`\`
+
+Response: re-tune prompts for format (use structured output) and add explicit refund edge-case criteria; re-baseline the style judge with human-labelled references; keep the current snapshot pinned with rollback until cut-over. Deferral is not available: the runway barely covers the work.`,
+        mistake: `**Mistake:** treating pinning as the whole plan, or treating every evaluation drop as a model regression to be fixed in the prompt.
+
+**Why it is tempting:** pinning removes immediate risk, and evaluation numbers look authoritative.
+
+**How to recognise it:** no date in the plan before retirement; prompt changes target a style judge whose references are the old model's outputs; nobody checked whether humans agree that the drop is real.
+
+**Fix:** set the plan by retirement date minus the time needed to tune, evaluate and canary; classify each regression as prompt-sensitive, evaluation artefact or capability; re-tune, re-baseline or defer accordingly; keep production pinned with rollback until cut-over.`,
+        keyPoints: [
+          'Pin dated snapshots in production, but pinning only lasts until retirement.',
+          'Re-tune prompts for prompt-sensitive regressions; re-baseline evaluations whose references encode the old model’s style.',
+          'Defer only with enough runway and a dated plan, typically for capability regressions in critical segments.',
+          'Plan backwards from retirement: tuning, evaluation, canary and rollback all need time.',
+        ],
+        check: {
+          id: 'ccarp-4.7-check',
+          stem: 'A candidate version scores 8 points lower on a judge that compares outputs with reference answers written by the old model. Human reviewers rate the new outputs as equal or better. Retirement is in four months. What is the right response?',
+          options: [
+            { id: 'a', text: 'Defer the migration until a newer candidate version matches the old model’s reference outputs.' },
+            { id: 'b', text: 'Re-baseline the evaluation against human-labelled references.' },
+            { id: 'c', text: 'Re-tune the prompts until the new version reproduces the old model’s wording more closely.' },
+            { id: 'd', text: 'Keep the current snapshot pinned indefinitely, since the evaluation shows a real regression.' },
+          ],
+          correct: 'b',
+          why: 'Humans dispute the regression, so the evaluation measures similarity to the old model rather than quality; re-baselining fixes the measurement. Re-tuning is tempting but would optimise for imitation of the old model; deferring or pinning indefinitely ignores the retirement date.',
+        },
+        related: { architectLessons: ['4.4'], devLessons: ['dev-model-selection', 'dev-evals'] },
+      },
+    ],
+  },
   // @@NEXT_DOMAIN@@
 ];
