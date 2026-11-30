@@ -1622,5 +1622,152 @@ Select ONE.`,
     explanation: 'When a rule must hold every time, use a deterministic pre-execution check. A PreToolUse hook that resolves the real target context blocks production while leaving dev and staging work untouched; broad deny rules over-block, and instructions or post-hoc alerts do not prevent the action.',
     sources: ['guide-ccarp', 'cc-hooks'],
   }),
-  // @@append@@
+
+  // ---------------------------------------------------------------- 7.3 Accountability for AI-generated code
+  q({
+    familyId: 'ccarp-accountability-bot-authorship',
+    objective: 'ccarp-7.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `A fintech's engineers trigger Claude Code from issue comments; a GitHub Action opens pull requests under a shared bot account. A reviewer from the same team approves, and the PR merges. After an incident caused by one such change, the post-incident review could not determine who asked for the change, who was expected to understand it, or who should fix it. The approving reviewer said they assumed the requester had checked it; the requester said they assumed review would catch problems.
+
+Which control restores human ownership of AI-generated code?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Record the requesting engineer as the PR\'s accountable author, who must self-review and sign off before requesting review.',
+        whyItWorks: 'A named human owns each change and must have read it before anyone else reviews it, removing the gap where each party assumed the other had checked.',
+        supportingClue: 'PRs open "under a shared bot account", and the review "could not determine who asked for the change" or who should understand it.' },
+      { id: 'b', correct: false, text: 'Add a second approving reviewer on every bot-authored pull request before it can merge.',
+        assumption: 'More reviewers create ownership.',
+        refutingFact: 'The failure was that no one owned the change; adding reviewers adds more people who can assume someone else checked it.',
+        consequence: 'Review takes longer while authorship and accountability stay undefined.',
+        wouldBeRightIf: 'Ownership were already clear and the problem were review depth on high-risk code.' },
+      { id: 'c', correct: false, text: 'Require the bot to include a full transcript of the Claude session in each pull request description.',
+        assumption: 'Transparency about how code was produced establishes who is responsible for it.',
+        refutingFact: 'The transcript shows what the model did, but the incident review needed a named human who understood and owned the change.',
+        consequence: 'PRs become longer and harder to review, with ownership still unassigned.',
+        wouldBeRightIf: 'Ownership were clear and reviewers needed context on how a tricky change was derived.' },
+      { id: 'd', correct: false, text: 'Restrict Claude-triggered pull requests to non-production repositories until reliability improves.',
+        assumption: 'The issue is the model\'s reliability, not the team\'s accountability process.',
+        refutingFact: 'The post-incident problem was that nobody owned the change, which persists in any repository.',
+        consequence: 'Useful automation is curtailed while the ownership gap remains wherever it is used.',
+        wouldBeRightIf: 'The incident analysis had found unacceptable defect rates in AI-generated changes.' },
+    ],
+    decidingClue: 'PRs come from a shared bot account and nobody could say who owned the change.',
+    explanation: 'AI-generated code still needs a human author of record. Making the requester the accountable owner who signs off before review closes the gap where requester and reviewer each assumed the other had checked. More reviewers, transcripts or scope limits do not assign ownership.',
+    sources: ['guide-ccarp', 'cc-github-actions'],
+  }),
+  q({
+    familyId: 'ccarp-accountability-ai-review-sole-approval',
+    objective: 'ccarp-7.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `A platform team's engineers now open about three times as many pull requests as a year ago, most drafted with Claude Code. Review queues are the bottleneck. A proposal: make an automated Claude review the only required approval for changes under 200 lines, with humans reviewing only larger changes. The automated reviewer has run in advisory mode for one month; nobody has compared its findings with human review outcomes. The team's policy states that a human engineer is accountable for every change merged to the main branch.
+
+What should the architect recommend?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Adopt the proposal, since the automated reviewer has a month of operating history and small changes carry low risk.',
+        assumption: 'Time in operation and change size together justify removing human approval.',
+        refutingFact: '"Nobody has compared its findings with human review outcomes", and policy requires a human accountable for "every change".',
+        consequence: 'Small changes merge without any accountable human, contrary to policy and with an uncalibrated gate.',
+        wouldBeRightIf: 'Policy allowed automated approval and the reviewer had been calibrated against human outcomes.' },
+      { id: 'b', correct: false, text: 'Reject AI review altogether and add more human reviewers to clear the queue at the higher volume.',
+        assumption: 'AI review has no role when human accountability is required.',
+        refutingFact: 'Throughput has tripled; adding only humans ignores a tool that can pre-screen changes and focus human attention.',
+        consequence: 'Costs rise and queues return as volume keeps growing.',
+        wouldBeRightIf: 'The automated reviewer had been shown to produce mostly false positives that slowed humans down.' },
+      { id: 'c', correct: false, text: 'Let the engineer who drafted the change approve it themselves when the automated review finds no issues.',
+        assumption: 'The author plus an automated check together provide accountable review.',
+        refutingFact: 'This removes independent human review, and the automated reviewer\'s accuracy is unmeasured.',
+        consequence: 'Self-approval with an uncalibrated filter becomes the norm for most changes.',
+        wouldBeRightIf: 'The changes were trivial, such as documentation typos, under an explicit self-merge policy.' },
+      { id: 'd', correct: true, text: 'Keep a required human approval, use AI review as a pre-pass, and calibrate it against human review before any gating role.',
+        whyItWorks: 'Accountability stays with a human for every merge while AI review speeds human review; calibration data decides whether it can later carry more weight.',
+        supportingClue: 'Policy makes a human "accountable for every change", and the reviewer\'s findings have never been compared with human outcomes.' },
+    ],
+    decidingClue: 'Policy makes a human accountable for every merge, and the AI reviewer has never been calibrated.',
+    explanation: 'AI review can relieve review bottlenecks, but it should not replace the accountable human approval policy requires, and it should earn any gating role through calibration against human review. Keeping humans as approvers while AI pre-screens changes addresses throughput without removing ownership.',
+    sources: ['guide-ccarp', 'cc-github-actions', 'cc-best-practices'],
+  }),
+  q({
+    familyId: 'ccarp-accountability-oversized-prs',
+    objective: 'ccarp-7.3',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A retail company's engineering metrics after six months of AI-assisted development:
+
+- Median PR size rose from 180 to 1,900 changed lines.
+- Median review time fell from 35 to 9 minutes.
+- Two production incidents traced to logic buried in large AI-generated PRs that reviewers approved; in interviews, authors could not explain the faulty sections.
+- Test coverage stayed above 85%.
+
+The VP of engineering wants to preserve human ownership of AI-generated code without banning the tools.
+
+Which TWO controls address the pattern?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: true, text: 'Limit PR size so AI-assisted changes are split into units a reviewer can genuinely read in one sitting.',
+        whyItWorks: 'Reviews only confer ownership if reviewers can read the code; smaller PRs restore meaningful review time per line.',
+        supportingClue: 'PR size rose to 1,900 lines while review time fell to 9 minutes, and faulty logic was "buried in large" PRs.' },
+      { id: 'b', correct: false, text: 'Raise the required test coverage from 85% to 95% for all pull requests containing AI-generated code.',
+        assumption: 'Higher coverage would have caught the faulty logic.',
+        refutingFact: 'Coverage "stayed above 85%" during the incidents; the gap is human understanding, not test count.',
+        consequence: 'More generated tests, possibly asserting the same faulty behaviour, while reviews stay shallow.',
+        wouldBeRightIf: 'The incidents had been traced to untested code paths.' },
+      { id: 'c', correct: true, text: 'Require authors to explain in the PR what changed, why, and how they verified the risky parts before review.',
+        whyItWorks: 'Authors must understand their AI-assisted code well enough to explain it, restoring ownership at the source.',
+        supportingClue: 'In interviews, "authors could not explain the faulty sections".' },
+      { id: 'd', correct: false, text: 'Require two approving reviewers on every pull request larger than 500 changed lines.',
+        assumption: 'More reviewers compensate for oversized changes.',
+        refutingFact: 'Reviewers already spend 9 minutes on 1,900 lines; a second reviewer facing the same volume adds little understanding.',
+        consequence: 'Review load doubles while each reviewer still skims.',
+        wouldBeRightIf: 'PRs were reviewable in size and the risk were a single reviewer\'s blind spots.' },
+      { id: 'e', correct: false, text: 'Restrict AI tools to test and documentation generation, keeping production logic hand-written.',
+        assumption: 'The safe fix is to remove AI from production code.',
+        refutingFact: 'The VP wants to preserve ownership "without banning the tools"; the failure was review and understanding, not authorship by AI.',
+        consequence: 'Productivity gains are lost and the review discipline problem is unresolved.',
+        wouldBeRightIf: 'Leadership had decided AI-generated production code was unacceptable in this domain.' },
+    ],
+    decidingClue: 'PRs grew tenfold while review time fell, and authors could not explain the faulty code.',
+    explanation: 'Human ownership requires that someone understood the code before it merged. Smaller PRs make real review possible, and author explanations make authors own what they submit. More coverage, more reviewers or tool bans address other problems.',
+    sources: ['guide-ccarp', 'cc-best-practices'],
+  }),
+  q({
+    familyId: 'ccarp-accountability-human-acceptance-criteria',
+    objective: 'ccarp-7.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `An insurance software team asks Claude Code to implement a premium-calculation change and to "write tests for it" in the same session. The PR passes all 42 new tests and is approved. In production, premiums for one rider type are wrong; investigation shows the tests encode the same misreading of the actuarial rule that the implementation contains. The team lead notes that the actuarial rules are written in a specification that engineers rarely read, and that no human decided what the tests should check.
+
+Which control best preserves human ownership of correctness?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Generate the tests in a separate Claude session so they are independent of the session that wrote the code.',
+        assumption: 'Session independence alone prevents tests from sharing the implementation\'s misreading.',
+        refutingFact: 'A separate session reading the same rarely-read specification can repeat the same misreading; still "no human decided what the tests should check".',
+        consequence: 'Independent-looking tests may still confirm the wrong rule.',
+        wouldBeRightIf: 'It were combined with human-defined acceptance cases from the specification.' },
+      { id: 'b', correct: false, text: 'Require 100% branch coverage on premium-calculation code before such pull requests can merge.',
+        assumption: 'Coverage measures whether tests check the right behaviour.',
+        refutingFact: 'The 42 tests passed and exercised the code; they asserted the wrong rule, which coverage cannot detect.',
+        consequence: 'More tests are generated, all consistent with the same misreading.',
+        wouldBeRightIf: 'The defect had been in an unexercised branch.' },
+      { id: 'c', correct: true, text: 'Have an engineer derive acceptance cases from the actuarial specification and review them before any code is generated.',
+        whyItWorks: 'A human decides what correct means from the source of truth, so generated code and tests are checked against human-owned criteria.',
+        supportingClue: 'The tests "encode the same misreading", and "no human decided what the tests should check".' },
+      { id: 'd', correct: false, text: 'Ask Claude to explain its interpretation of the actuarial rule in the PR description for the reviewer to read.',
+        assumption: 'A model\'s explanation gives the reviewer enough to judge correctness.',
+        refutingFact: 'The reviewer would need to read the rarely-read specification to know the explanation is wrong; no human criteria exist to compare against.',
+        consequence: 'A plausible explanation of the misreading increases reviewer confidence in the wrong rule.',
+        wouldBeRightIf: 'Reviewers were actuarial experts who knew the rule well.' },
+    ],
+    decidingClue: 'The tests share the implementation\'s misreading because no human defined what they should check.',
+    explanation: 'When the same process writes code and tests, the tests can confirm the code\'s misunderstanding. Human ownership of correctness means a person derives acceptance criteria from the authoritative specification before generation. Coverage, separate sessions and model explanations do not supply that human judgment.',
+    sources: ['guide-ccarp', 'cc-best-practices'],
+  }),
 ];
