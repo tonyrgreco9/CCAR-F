@@ -281,7 +281,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Instruct each subagent to keep searching until it believes the whole research question has been covered.',
+        text: 'Instruct each subagent to keep searching until it judges that the whole research question, not just its slice, is covered.',
         correct: false,
         assumption: 'Subagents can judge overall completeness and fill gaps themselves.',
         refutingFact: 'Subagents see only their delegated slice, not the full plan, so they cannot know what the others missed, and the team wants runs bounded.',
@@ -290,14 +290,14 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Delegate targeted follow-up tasks for only the identified gaps, passing each subagent the gap description and what is already known.',
+        text: 'Delegate follow-up tasks only for the flagged gaps, giving each subagent the gap and what is already known.',
         correct: true,
         whyItWorks: 'Follow-ups scoped to the gaps close coverage without redoing completed work, keeping cost low on reports that are mostly complete.',
         supportingClue: 'The team does not want cost multiplied on reports that are already complete.',
       },
       {
         id: 'd',
-        text: 'Have the report writer add a "Further research" section listing the topics it could not cover.',
+        text: 'Have the report writer add a "Further research" section listing the topics it could not cover, so analysts can follow up.',
         correct: false,
         assumption: 'Disclosing gaps is enough to address them.',
         refutingFact: 'The goal is to catch and close gaps before the report is written, not to list them after the fact.',
@@ -306,7 +306,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Run the full delegation twice for every question and merge the two result sets.',
+        text: 'Run the full delegation twice for every question and merge the two result sets before the report writer starts.',
         correct: false,
         assumption: 'A second independent run will pick up whatever the first missed.',
         refutingFact: 'The gaps come from what the coordinator plans; a second run with the same planning tends to repeat the same omission, and the team wants to avoid multiplying cost.',
@@ -315,7 +315,7 @@ export const questions: Question[] = [
       },
       {
         id: 'f',
-        text: 'Stop refining when the coverage check passes or after a fixed maximum number of rounds, and record any gaps that remain.',
+        text: 'Stop refining once the coverage check passes or a round limit is hit, and record any gaps that remain.',
         correct: true,
         whyItWorks: 'A coverage-based stop condition ends the loop as soon as the work is complete, and the round limit is a backstop that keeps runs bounded while remaining gaps are made visible.',
         supportingClue: 'The team does not want runs to loop indefinitely.',
@@ -452,14 +452,14 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Have the coordinator issue all four research Task calls in a single response so the subagents run in parallel.',
+        text: 'Have the coordinator emit all four research Task calls in one response so they run in parallel.',
         correct: true,
         whyItWorks: 'Multiple Task calls in one coordinator response run concurrently, so the four 2–3 minute tasks finish in about 3 minutes rather than about 10.',
         supportingClue: 'The four research tasks are independent, and the coordinator currently starts them one per turn.',
       },
       {
         id: 'c',
-        text: 'Merge the four research tasks into one subagent prompt so there is only a single handoff.',
+        text: 'Merge the four research tasks into one subagent prompt so the coordinator makes only a single handoff.',
         correct: false,
         assumption: 'Handoffs are the main source of delay, so fewer subagents means faster runs.',
         refutingFact: 'The time goes to each 2–3 minute research task running one after another; one subagent would still do them sequentially.',
@@ -477,7 +477,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Invoke the report writer in a later turn, after all four results have returned, and pass those results in its prompt.',
+        text: 'Start the report writer in a later turn, once all four results return, passing them in its prompt.',
         correct: true,
         whyItWorks: 'The writer depends on the research output, so it must start after the parallel tasks complete and receive their findings explicitly in its Task prompt.',
         supportingClue: 'The report-writing task needs all four results.',
