@@ -53,7 +53,7 @@ export const questions: Question[] = [
 
 Select ONE.`,
     options: [
-      no('a', 'Keep the shared tool list but add a system prompt rule telling researchers never to post messages or create tickets.',
+      no('a', 'Keep the shared tool list but add a prompt rule telling researchers never to post messages or create tickets.',
         'A clear instruction in the prompt is enough to stop a subagent from using tools it should not use.',
         'Hidden text in a news article already steered the news researcher into calling post_slack_message, so prompt rules are exactly what was bypassed.',
         'The next injected article can trigger the same call once the Slack token is refreshed, and nothing deterministic stops it.',
@@ -733,12 +733,12 @@ Select ONE.`,
         'The model already calls the tool on every request; forcing it does not remove the extra model turn that causes the latency.',
         'Behaviour is unchanged and the 2.9 s p95 still exceeds the 2.0 s budget.',
         'The model had sometimes skipped the lookup and produced notes without the required data.'),
-      no('c', 'Move the MCP server closer to the model endpoint to cut the network round trip on every tool call.',
+      no('c', 'Move the MCP server closer to the model endpoint to cut the network round trip per tool call.',
         'Network distance is the main latency cost of a tool call.',
         'The API answers in 35 ms; the delay comes from the extra model turn needed to request and then consume the tool result.',
         'A few milliseconds are saved while nearly a second of model-turn latency remains.',
         'The MCP server had been in a distant region with hundreds of milliseconds of network latency.'),
-      no('d', 'Replace the tool with a handoff to a separate data agent that gathers the inputs and passes them back.',
+      no('d', 'Replace the tool with a handoff to a separate data agent that gathers and returns the inputs.',
         'A specialist agent can gather data more efficiently than a tool.',
         'Gathering a fixed set of fields from one fast API needs no reasoning; a second agent adds at least one more model call.',
         'Latency gets worse and cost rises for a deterministic lookup.',
@@ -1307,7 +1307,7 @@ Select ONE.`,
 
 Select ONE.`,
     options: [
-      no('a', 'Run the 500 single-turn questions five times on each model to make the comparison more reliable.',
+      no('a', 'Run the 500 single-turn questions five times on each model for a more reliable comparison.',
         'Repeated trials are the main thing missing from the gate.',
         'Single-turn questions cannot exercise multi-turn memory or tool parameters across turns, which are the dominant production failures.',
         'The comparison becomes precise on a distribution that does not match production.',
@@ -1315,7 +1315,7 @@ Select ONE.`,
       ok('b', 'Add simulated multi-turn conversations against sandboxed tools, keeping the single-turn set.',
         'Simulated multi-turn conversations against sandboxed tools exercise memory across turns and tool parameters, matching the 61% of traffic and the failures seen last quarter, while the single-turn set still covers simple questions.',
         '61% of conversations are multi-turn with tool calls, the main failures were lost details and stale parameters, and sandboxed tools exist.'),
-      no('c', 'Ask a panel of experienced support staff to rate 50 single-turn answers produced by each model.',
+      no('c', 'Ask a panel of support staff to rate 50 single-turn answers produced by each model.',
         'Human ratings are more trustworthy than automated grading.',
         'Rating single-turn answers cannot reveal failures that appear only across several turns with tool calls.',
         'Expert time is spent confirming single-turn quality while multi-turn regressions go unseen.',
@@ -1342,7 +1342,7 @@ Select ONE.`,
       ok('a', 'Judge each pair in both orders; count a win only if both orders agree, otherwise a tie.',
         'Evaluating both orders cancels the judge\'s preference for the first slot, and treating disagreements as ties removes verdicts driven by position rather than content.',
         'The baseline was always shown first and swapping the order changed 31% of verdicts.'),
-      no('b', 'Use a more capable model as the judge so that its pairwise preferences are more accurate.',
+      no('b', 'Use a more capable model as the judge so its pairwise preferences are more accurate.',
         'Judge errors come from insufficient capability.',
         'The verdict flips with order in 31% of pairs, a systematic position effect that persists with any fixed ordering.',
         'Cost rises and a stronger judge may still favour whichever summary is shown first.',
@@ -1404,7 +1404,7 @@ Select ONE.`,
         'Pair order is already randomised, and the diagnostic shows preference changed with the writing style of the answers, not their position.',
         'Judging cost doubles while the judge still favours answers written in its own style.',
         'The candidate had always been shown in the same position and verdicts flipped when order was swapped.'),
-      no('b', 'Add an instruction telling the judge to ignore answer length when it decides between the two.',
+      no('b', 'Add an instruction telling the judge to ignore answer length when it decides.',
         'Disagreement with humans usually comes from rewarding longer answers.',
         'Both configurations produce answers of similar length, so length cannot explain the 71% preference.',
         'The rubric changes but the judge\'s preference for its own outputs continues unchanged.',
@@ -1744,5 +1744,224 @@ Select ONE.`,
     explanation: 'A controlled replay that changes only the model isolates model mismatch: the smaller tier lacks the reasoning capacity for long dependency chains. Routing by complexity fixes the failure while preserving savings on simple plans. Prompt, tool and retrieval changes target components the evidence shows are working.',
     sources: ['api-models'],
   }),
-  // @@END@@
+
+  // ---------------- 4.6 Cost and Latency Optimization ----------------
+  mk({
+    familyId: 'ccarp-eval-cost-cache-prefix-order',
+    objective: 'ccarp-4.6',
+    stem: `A travel company's booking assistant has prompt caching enabled with one breakpoint at the end of the system prompt. Telemetry for the last 30 days:
+
+\`\`\`
+avg input tokens/request      24,600
+  static instructions+catalogue 21,800
+cache read tokens share          3%
+cache write tokens share        88%
+p95 time-to-first-token        3.8 s
+\`\`\`
+
+The system prompt begins with "Current time: <timestamp to the second>" and the customer's name, followed by the static instructions and catalogue. The quality floor is the current eval score; a smaller tier scored below it. Which optimisation reduces spend and latency without violating the quality floor?
+
+Select ONE.`,
+    options: [
+      ok('a', 'Move the timestamp and name after the static block, with the cache breakpoint ending the static content.',
+        'With the per-request values at the top, every prefix is unique and caching only writes; moving them after the static content makes the 21,800-token prefix identical, so it is read from cache, cutting cost and time-to-first-token without changing what the model sees.',
+        'Cache reads are 3% and writes 88%, and the system prompt starts with a timestamp to the second and the customer\'s name.'),
+      no('b', 'Switch the assistant to a smaller model tier, which processes long prompts faster and more cheaply.',
+        'A smaller tier is the standard lever for both cost and latency.',
+        'A smaller tier scored below the quality floor on the current eval.',
+        'Cost and latency fall but quality drops below the agreed floor.',
+        'The smaller tier had scored at or above the floor on the eval.'),
+      no('c', 'Lengthen the cache lifetime so that cached prefixes stay available across much longer gaps between requests.',
+        'Low hit rates come from cache entries expiring before reuse.',
+        'The prefix changes on every request because of the timestamp and name, so no entry would ever be reused however long it lives.',
+        'Cache writes may cost more with a longer lifetime while hit rates stay near zero.',
+        'The prefix had been identical across requests but traffic arrived in sparse bursts.'),
+      no('d', 'Cut the static instructions and catalogue in half to reduce the input tokens sent on every request.',
+        'Reducing prompt size is a safe way to cut cost and latency.',
+        'The instructions and catalogue support the current eval score, so halving them risks the quality floor, while the real waste is a prefix that never caches.',
+        'Some spend is saved but quality may drop below the floor, and caching still fails.',
+        'Evaluation had shown large parts of the catalogue never affected answers.'),
+    ],
+    decidingClue: 'Per-request values sit at the very start of the system prompt, so the 21,800-token static block is never read from cache (3% reads, 88% writes).',
+    explanation: 'A cache only hits on an identical prefix. Putting a timestamp and customer name first makes every request unique, so caching produces writes but almost no reads. Reordering so stable content comes first and dynamic content after the breakpoint recovers the saving without touching quality. A smaller tier breaks the floor, and lifetime changes cannot help a prefix that never repeats.',
+    sources: ['api-prompt-caching'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-cost-workload-concentration',
+    objective: 'ccarp-4.6',
+    stem: `A retailer's monthly Claude spend breaks down as follows:
+
+\`\`\`
+workload                    share of spend   timing requirement   tier
+catalogue enrichment        57%              within 24 h          top
+live shopping assistant     33%              p95 < 3 s            mid
+weekly merchandising notes  10%              by Monday            mid
+\`\`\`
+
+Evals show the enrichment output meets its quality floor only on the top tier. For the live assistant, 64% of messages are order-status questions on which the smallest tier scores 99% (floor 97%); on the remaining messages the smallest tier scores 88%, below the floor. Which TWO optimisations reduce spend most without violating any quality floor or timing requirement?
+
+Select TWO.`,
+    options: [
+      ok('a', 'Submit catalogue enrichment through the Message Batches API at the same model tier.',
+        'Batch processing is discounted and suits work with a 24-hour window, so the largest share of spend falls with no change to the model or its output quality.',
+        'Enrichment is 57% of spend, needs results within 24 hours, and must stay on the top tier.'),
+      no('b', 'Move catalogue enrichment to the mid tier to cut the cost of the largest workload.',
+        'The biggest workload should move to a cheaper tier.',
+        'Evals show enrichment meets its quality floor only on the top tier.',
+        'Spend falls but enrichment quality drops below its floor.',
+        'The mid tier had met the enrichment quality floor on the eval.'),
+      ok('c', 'Route the live assistant\'s order-status questions to the smallest tier and keep the rest on the mid tier.',
+        'Segment routing moves 64% of live messages to the cheapest tier where it scores 99% against a 97% floor, while keeping harder messages on the tier that meets the floor.',
+        'The smallest tier scores 99% on order-status questions, which are 64% of messages, but only 88% on the rest.'),
+      no('d', 'Move all live assistant traffic to the smallest tier, since most messages are simple order-status questions.',
+        'If most traffic is simple, the whole workload can move to a cheaper tier.',
+        'On the 36% of messages that are not order-status questions, the smallest tier scores 88%, below the 97% floor.',
+        'Spend falls but a third of live conversations drop below the quality floor.',
+        'The smallest tier had met the floor on every message type.'),
+      no('e', 'Send the live shopping assistant\'s requests through the Message Batches API to obtain the discount.',
+        'Any workload can use batch processing to save money.',
+        'The live assistant needs p95 under 3 seconds, and batch results carry no latency guarantee.',
+        'Live customers wait minutes or hours for replies, breaking the timing requirement.',
+        'The assistant\'s replies had been needed only by the next day.'),
+    ],
+    decidingClue: 'The largest workload tolerates 24 hours but must stay on its tier, and the live workload has a large, cheap-to-serve segment that meets the floor on the smallest tier.',
+    explanation: 'Optimise where spend concentrates, using levers that respect each workload\'s constraints. Batch processing cuts enrichment cost without changing the model, and segment routing captures savings on the easy majority of live traffic while keeping hard messages on a tier that meets the floor. Tier downgrades across a whole workload, or batching live traffic, violate a floor or a timing requirement.',
+    sources: ['api-batch', 'api-models'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-cost-output-rationale',
+    objective: 'ccarp-4.6',
+    stem: `A bank classifies incoming customer messages into 24 routing labels in real time (p95 target 2.0 s, currently 2.7 s). Telemetry shows output tokens make up 74% of spend: the model writes a 300–400 token explanation before each label, and the downstream router reads only the label. The 9k-token label taxonomy at the start of every request is identical, and its cache hit rate is 0% because caching is not enabled. Quality floor: 95% label accuracy. Eval results: current setup 95.6%; label-only structured output 95.4%; smallest tier 91.0%. Which TWO optimisations reduce cost and latency without violating the floor?
+
+Select TWO.`,
+    options: [
+      no('a', 'Move classification to the smallest model tier, which is cheaper per token and faster.',
+        'A cheaper tier is the main lever when output tokens dominate.',
+        'The smallest tier scored 91.0% against a 95% accuracy floor.',
+        'Cost falls but routing accuracy drops below the floor and misroutes rise.',
+        'The smallest tier had scored above 95% on the eval.'),
+      ok('b', 'Return only the label through structured output, removing the explanation the router never reads.',
+        'Dropping the 300–400 discarded explanation tokens removes most output spend and generation time, and the eval shows label-only output at 95.4%, above the floor.',
+        'Output tokens are 74% of spend, the router reads only the label, and label-only output scored 95.4% against a 95% floor.'),
+      no('c', 'Send classification requests through the Message Batches API to obtain discounted pricing.',
+        'Batch processing is the easiest discount for high-volume classification.',
+        'Classification runs in real time with a 2.0 s p95 target, and batch results carry no latency guarantee.',
+        'Routing is delayed by minutes or hours and the latency target is badly missed.',
+        'Messages had been routed in an overnight run instead of in real time.'),
+      ok('d', 'Enable prompt caching with a breakpoint after the identical 9k-token taxonomy at the start of each request.',
+        'The taxonomy is identical on every request, so caching it cuts input cost and time-to-first-token without changing the content the model sees, leaving accuracy unchanged.',
+        'A 9k-token identical taxonomy starts every request and its cache hit rate is 0% because caching is not enabled.'),
+      no('e', 'Halve the taxonomy by removing the descriptions of each label to reduce input tokens.',
+        'Shorter prompts are always cheaper and safer.',
+        'The label descriptions inform a 24-way classification that sits only 0.6 points above its floor, so removing them risks the floor.',
+        'Input cost falls a little but accuracy may slip below 95%, while output tokens still dominate spend.',
+        'Evals had shown that label names alone gave the same accuracy as full descriptions.'),
+    ],
+    decidingClue: 'Most spend is discarded explanation output, label-only output still clears the floor, and an identical 9k-token prefix is never cached.',
+    explanation: 'Telemetry shows spend concentrated in output tokens nobody uses, plus an uncached static prefix. Removing the unused explanation and caching the taxonomy cut cost and latency while the eval confirms the floor holds. A smaller tier and a trimmed taxonomy threaten the floor, and batch processing breaks the real-time requirement.',
+    sources: ['api-structured-outputs', 'api-prompt-caching'],
+  }),
+
+  // ---------------- 4.7 Model Version Migration ----------------
+  mk({
+    familyId: 'ccarp-eval-migrate-pin-after-alias-drift',
+    objective: 'ccarp-4.7',
+    stem: `A healthcare-claims company's summary service calls Claude through a model alias that resolves to the latest snapshot. On Tuesday the alias moved to a new snapshot. Since then, 23% of summaries exceed the 2,000-character limit of the downstream claims system and are rejected, and reviewers report a different section order. No code or prompt changed. The previous dated snapshot remains available and has no announced deprecation date. The team's eval suite exists but has never been run against the new snapshot. What should the architect do first?
+
+Select ONE.`,
+    options: [
+      no('a', 'Rewrite the prompt today to enforce the 2,000-character limit and section order on the new snapshot.',
+        'Fixing the prompt for the new model is the fastest way to restore service.',
+        'The new snapshot has never been evaluated, so a rushed prompt change in production adds an untested change on top of an untested model.',
+        'Some rejections stop, but other unmeasured behaviour changes reach production with no evidence either way.',
+        'The new snapshot had already passed the eval and only the length rule needed adjusting.'),
+      no('b', 'Re-baseline the eval suite on the new snapshot\'s outputs so the new length and order become the reference.',
+        'The new behaviour should be accepted as the new normal.',
+        'Summaries longer than 2,000 characters are rejected by the downstream system, which is a hard constraint, not a matter of style.',
+        'The eval stops flagging the problem while claims continue to be rejected.',
+        'The changes had been stylistic and every downstream system accepted them.'),
+      ok('c', 'Pin to the previous dated snapshot now, then evaluate and tune for the new one before switching.',
+        'Pinning restores known behaviour immediately, since the old snapshot is still available, and gives the team time to run the eval and adjust prompts before a planned migration.',
+        'Rejections began when the alias moved, no code or prompt changed, and the previous snapshot is available with no deprecation date.'),
+      no('d', 'Leave the alias in place and wait for the provider to correct the new snapshot\'s behaviour.',
+        'The new snapshot\'s behaviour is a provider defect that will be fixed.',
+        'Nothing suggests the snapshot will change, and 23% of summaries are being rejected now.',
+        'Rejections continue indefinitely while the team waits.',
+        'The provider had announced an imminent fix for exactly this behaviour.'),
+    ],
+    decidingClue: 'Behavioural drift arrived through a moving alias, the previous snapshot is still available, and the new one has never been evaluated.',
+    explanation: 'When an alias silently moves production onto an unevaluated version and breaks a hard downstream constraint, the first move is to pin the known-good snapshot. That buys time for evaluation and prompt tuning before a deliberate migration. Rushed prompt changes, re-baselining or waiting each leave production exposed.',
+    sources: ['api-models'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-migrate-retune-before-retirement',
+    objective: 'ccarp-4.7',
+    stem: `An insurer's document-intake system runs on a model snapshot that will be retired in ten weeks. The candidate replacement was run on the full 40-category eval suite:
+
+\`\`\`
+categories at or above baseline        38 / 40
+JSON format adherence                  -9.0 pts  (parser rejects malformed output)
+out-of-scope request handling          +6.0 pts over-refusal of valid requests
+\`\`\`
+
+Analysis shows both regressions trace to prompt sections that relied on the old model's habits: the output format is shown only by example, and the scope rule is worded vaguely. No newer candidate is expected within ten weeks. Which TWO actions manage the migration within the timeline?
+
+Select TWO.`,
+    options: [
+      ok('a', 'Re-tune the two prompt sections: an explicit output schema or structured output, and a precise scope rule.',
+        'The regressions trace to an example-only format and a vague scope rule, so making both explicit targets the cause directly on the candidate model.',
+        'Both regressions trace to prompt sections that relied on the old model\'s habits.'),
+      no('b', 'Pin the current snapshot and stay on it until the format and scope issues are fixed by the provider.',
+        'Pinning is the safe response to regressions in a candidate.',
+        'The current snapshot will be retired in ten weeks, so pinning cannot extend past that date.',
+        'The team reaches retirement without having migrated and faces a forced, unprepared switch.',
+        'The current snapshot had no retirement date and could be kept indefinitely.'),
+      ok('c', 'Re-run the full suite on the re-tuned prompts, then migrate on a date well before retirement.',
+        'Re-running all 40 categories confirms the prompt changes fixed the regressions without causing new ones, and scheduling the switch before retirement leaves room to react.',
+        'The snapshot retires in ten weeks and the prompt changes could affect other categories.'),
+      no('d', 'Defer migration and wait for a newer candidate that may not show these regressions.',
+        'A later model may avoid the regressions without prompt work.',
+        'No newer candidate is expected within ten weeks, and the current snapshot is retired at the end of that period.',
+        'The team runs out of time and must migrate under pressure without tuning.',
+        'A newer candidate had been scheduled well before the retirement date.'),
+      no('e', 'Re-baseline the eval so the candidate\'s format adherence and refusal rates become the new reference.',
+        'The regressions are differences in style that the eval should accept.',
+        'Malformed JSON is rejected by the parser and over-refusal blocks valid requests, so both are real failures, not style.',
+        'The eval stops flagging the problem while intake failures reach production.',
+        'The flagged differences had been harmless changes in wording that downstream systems accepted.'),
+    ],
+    decidingClue: 'Retirement is ten weeks away, no newer candidate is coming, and both regressions trace to prompt sections that can be made explicit.',
+    explanation: 'With a fixed retirement date and regressions caused by prompts that depended on old-model habits, the response is to re-tune those prompts, confirm with a full eval run, and migrate with margin before retirement. Pinning and deferring run into the deadline, and re-baselining hides real failures.',
+    sources: ['api-models', 'api-structured-outputs'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-migrate-rebaseline-references',
+    objective: 'ccarp-4.7',
+    stem: `A software company's documentation assistant runs on a snapshot that will be deprecated in five months. Its regression suite scores answers by similarity to reference answers, and those references were created by copying the current model's outputs a year ago. The candidate model scores 12 points lower on similarity. Technical writers reviewed 100 of the lowest-scoring candidate answers: 91 were as correct and complete as the reference, with different wording or structure; 9 had real errors. On the old model, the same reviewers found errors at a similar rate. What is the best migration response?
+
+Select ONE.`,
+    options: [
+      no('a', 'Re-tune the candidate\'s prompt until its wording closely matches the old model\'s stored reference answers.',
+        'Matching the references will close the regression.',
+        'Most flagged answers were equally correct with different wording; tuning toward the old phrasing optimises style, not quality.',
+        'Effort goes into imitation while the eval still cannot tell correct from incorrect answers.',
+        'The wording itself had been a product requirement, such as a regulated script.'),
+      no('b', 'Pin the current snapshot and defer migration until the similarity gap closes with a future model.',
+        'A large score drop means the candidate is not ready.',
+        'Human review found the candidate as accurate as the old model; the score drop reflects references copied from the old model\'s wording.',
+        'Migration is delayed toward the deprecation date on the strength of a misleading metric.',
+        'Reviewers had confirmed that the candidate made materially more errors than the old model.'),
+      no('c', 'Migrate immediately on the strength of the writers\' review, without changing the eval suite.',
+        'Human review settles the question, so the suite does not matter.',
+        'The suite will keep flagging correct answers as regressions on every future change, so it cannot gate later releases.',
+        'Future prompt and model changes are gated by a metric that no longer tracks quality.',
+        'The suite were being retired and no further changes were planned for the assistant.'),
+      ok('d', 'Re-baseline on expert-validated criteria instead of old outputs, re-score both models, then decide.',
+        'Replacing references copied from the old model with criteria experts have validated makes the eval measure correctness rather than resemblance, so both models can be compared fairly before the deprecation date.',
+        'References were copied from the current model\'s outputs, and 91 of 100 flagged answers were as correct as the reference.'),
+    ],
+    decidingClue: 'The references were copied from the old model\'s outputs, and human review found most flagged candidate answers equally correct.',
+    explanation: 'When the eval\'s references encode the old model\'s style, a new model is penalised for being different rather than worse. Re-baselining on validated correctness criteria restores a fair comparison and a usable gate, and five months leaves time to do it. Imitating old wording, deferring, or migrating with a broken suite each leave the measurement problem in place.',
+    sources: ['eval-tests'],
+  }),
 ];
