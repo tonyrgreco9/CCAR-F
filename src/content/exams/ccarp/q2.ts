@@ -1392,5 +1392,357 @@ Select ONE.`,
     explanation: 'Verbosity bias is reinforced when the rubric rewards thoroughness without defining it. Concrete criteria tied to the user outcome, anchors that show concise answers scoring high, and recalibration against human labels address it. Truncating, rescaling or averaging leave the bias in place or distort what is scored.',
     sources: ['eval-tests'],
   }),
+  mk({
+    familyId: 'ccarp-eval-judge-self-preference',
+    objective: 'ccarp-4.3',
+    stem: `A research team compares two answer-generation configurations for an internal analyst tool. The candidate uses the same model snapshot that serves as the pairwise judge; the baseline uses a different model. The judge prefers the candidate in 71% of pairs. Pair order is already randomised and both configurations produce answers of similar length. Blind ratings from four analysts on 200 pairs show a 51%/49% split. In a diagnostic, the team had another model paraphrase the candidate's answers without changing their content, and the judge's preference for them fell to 53%. Which correction addresses the responsible bias?
+
+Select ONE.`,
+    options: [
+      no('a', 'Swap the order of every pair and count a win only when both orders agree.',
+        'Pairwise judges mainly suffer from position bias.',
+        'Pair order is already randomised, and the diagnostic shows preference changed with the writing style of the answers, not their position.',
+        'Judging cost doubles while the judge still favours answers written in its own style.',
+        'The candidate had always been shown in the same position and verdicts flipped when order was swapped.'),
+      no('b', 'Add an instruction telling the judge to ignore answer length when deciding.',
+        'Disagreement with humans usually comes from rewarding longer answers.',
+        'Both configurations produce answers of similar length, so length cannot explain the 71% preference.',
+        'The rubric changes but the judge\'s preference for its own outputs continues unchanged.',
+        'The candidate\'s answers had been much longer than the baseline\'s.'),
+      ok('c', 'Judge with a model used by neither configuration, and check its agreement with the analyst ratings.',
+        'A judge that generated neither set of answers has no stylistic stake in either, and checking agreement against the analysts\' ratings confirms the self-preference effect is gone.',
+        'The judge is the candidate\'s own model, and paraphrasing the candidate\'s answers dropped its preference from 71% to 53%.'),
+      no('d', 'Pin the judge to its current dated snapshot so its preferences stay stable over time.',
+        'Inconsistent judge results come from judge versions changing.',
+        'The judge already runs on a fixed snapshot; the problem is that it shares that snapshot with the candidate it is judging.',
+        'Results stay stable but consistently biased towards the candidate.',
+        'Judge scores had shifted over time without any change to the systems being compared.'),
+    ],
+    decidingClue: 'The judge is the same model as the candidate, and paraphrasing the candidate\'s answers removed most of the judge\'s preference.',
+    explanation: 'Self-preference bias appears when a judge favours outputs in its own style. Using a judge that produced neither configuration, and validating it against human ratings, removes the conflict. Position and length controls are already in place here, and pinning a snapshot does nothing about a judge evaluating its own work.',
+    sources: ['eval-tests'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-judge-drift-alias',
+    objective: 'ccarp-4.3',
+    stem: `A bank runs a weekly regression eval of its loan-servicing assistant: 600 fixed cases scored by an LLM judge against a rubric. The judge is called through a model alias that resolves to the provider's latest snapshot. This week the average score fell from 8.1 to 7.4 with no change to the assistant's model, prompts or data. Human reviewers re-scored 80 cases from this week and last week and found no quality difference. Release notes show a new snapshot was published three days ago, and the alias now points to it. Which TWO actions address the problem and prevent it recurring?
+
+Select TWO.`,
+    options: [
+      ok('a', 'Pin the judge to a dated snapshot rather than an alias, and change it only deliberately.',
+        'A pinned judge keeps the measuring instrument fixed, so score changes reflect the assistant rather than an unannounced change in the judge.',
+        'The judge is called through an alias that moved to a new snapshot three days ago, and scores dropped with no change to the assistant.'),
+      no('b', 'Roll back the assistant\'s most recent prompt change to recover the lost score.',
+        'A score drop means the system under test regressed.',
+        'There was no change to the assistant\'s model, prompts or data, and human reviewers found no quality difference.',
+        'A working configuration is changed unnecessarily and the judge problem remains.',
+        'A prompt change had shipped this week and humans had confirmed a quality drop.'),
+      ok('c', 'Keep a human-labelled calibration set and re-measure judge agreement before adopting any new judge version.',
+        'Measuring agreement with human labels whenever the judge changes detects drift before it contaminates regression results, and gives a basis for re-baselining scores.',
+        'Human reviewers found no quality difference, contradicting a 0.7-point judge drop after the judge changed.'),
+      no('d', 'Increase the eval from 600 to 2,000 cases to reduce noise in the weekly score.',
+        'The drop is random variation that a larger sample would smooth out.',
+        'The drop coincides with the judge snapshot change and is contradicted by human review, so it is systematic rather than random.',
+        'Eval cost rises and the systematic shift is measured even more confidently.',
+        'Week-to-week scores had fluctuated widely before, with no change in the judge.'),
+      no('e', 'Switch from rubric scoring to pairwise comparison against last week\'s outputs.',
+        'Pairwise judging is less sensitive to judge changes than absolute scores.',
+        'A pairwise judge called through the same moving alias can drift in the same way, and the format change does not fix the cause.',
+        'Eval design changes while the judge version stays uncontrolled.',
+        'Absolute rubric scores had been inconsistent across cases even with a fixed judge.'),
+    ],
+    decidingClue: 'Scores dropped right after the judge alias moved to a new snapshot, with no system change and no quality difference found by humans.',
+    explanation: 'Judge drift occurs when the measuring model changes underneath a stable system. Pinning the judge version and validating any new version against a human-labelled calibration set keep scores comparable over time. Rolling back the system, adding cases or changing format leave the judge uncontrolled.',
+    sources: ['api-models', 'eval-tests'],
+  }),
+
+  // ---------------- 4.4 Experimental Design for Configuration Comparison ----------------
+  mk({
+    familyId: 'ccarp-eval-design-trials-per-case',
+    objective: 'ccarp-4.4',
+    stem: `A team must choose between a baseline and a candidate prompt for a claims-summary agent. There are 150 labelled cases; labelling more would take six weeks. One run of each configuration gave baseline 82% and candidate 85%. Re-running the baseline three times on the same 150 cases gave 80%, 84% and 81%. Production runs at a temperature of 0.7, and the budget allows about 1,600 runs. Stakeholders want to know whether the 3-point gap is real. Which experimental design gives an interpretable comparison within budget?
+
+Select ONE.`,
+    options: [
+      no('a', 'Run each configuration once on 800 new cases so the comparison uses more examples.',
+        'More cases always produce a more reliable comparison than more runs.',
+        'Only 150 labelled cases exist and labelling more would take six weeks, so the new cases are not available within the decision window.',
+        'The experiment cannot run on time, or runs on unlabelled cases that cannot be scored.',
+        'A large pool of labelled cases had already been available at no extra cost.'),
+      no('b', 'Run both configurations once at a temperature of 0 so there is no run-to-run variance.',
+        'Setting temperature to 0 makes results deterministic and comparable.',
+        'Production runs at 0.7, so a temperature-0 comparison measures a different configuration, and outputs may still vary between runs.',
+        'The winner at temperature 0 may not be the winner in production conditions.',
+        'Production had also run at temperature 0, making that setting part of the configuration being compared.'),
+      no('c', 'Adopt the candidate now, since a 3-point gain is meaningful for the business.',
+        'The observed difference is large enough to act on.',
+        'The baseline alone varied from 80% to 84% across runs, so a 3-point single-run gap is within run-to-run noise.',
+        'The team may adopt a prompt that is no better, or worse, than the baseline.',
+        'Repeated runs had shown each configuration\'s score varying by only a fraction of a point.'),
+      ok('d', 'Run both on all 150 cases five times each, then compare per-case pass rates in a paired analysis.',
+        'Five trials per case estimate each case\'s pass rate for both configurations, and pairing by case removes between-case variation, separating the prompt effect from run-to-run noise within 1,500 runs.',
+        'The baseline alone varied between 80% and 84% across runs, only 150 labelled cases exist, and about 1,600 runs are affordable.'),
+    ],
+    decidingClue: 'Run-to-run variance of about 4 points on the baseline alone exceeds the 3-point gap, and only 150 labelled cases exist.',
+    explanation: 'When single-run differences are within run-to-run variance, multiple trials per case are needed to estimate each configuration\'s per-case behaviour. A paired comparison on the same cases further removes case-to-case variation. New cases are not available, temperature 0 changes the configuration under test, and acting on one run is acting on noise.',
+    sources: ['eval-tests'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-design-paired-same-cases',
+    objective: 'ccarp-4.4',
+    stem: `A contract-review vendor compared two model configurations. Configuration one was evaluated on 300 contracts sampled in September; configuration two on 300 contracts sampled in October. Each case was run three times. Results: 87.2% versus 90.1% clause-level accuracy. A reviewer notes that October included a large batch of short standard NDAs from a new customer, while September had more long, bespoke supply agreements. The team has budget for about 2,000 more runs and can reuse any already-labelled contracts. Which change makes the comparison interpretable?
+
+Select ONE.`,
+    options: [
+      no('a', 'Increase trials per case from three to six on each month\'s set, spending the remaining run budget.',
+        'More trials per case will make the comparison reliable.',
+        'The two configurations were run on different contract mixes, so extra trials reduce run noise but leave the mix difference in the result.',
+        'Each month\'s score becomes more precise while the comparison remains confounded by contract type.',
+        'Both configurations had already been run on the same contracts and only run noise had been a concern.'),
+      ok('b', 'Run both configurations on the same combined 600 labelled contracts and compare results per contract.',
+        'Evaluating both configurations on identical contracts removes the difference in contract mix, and a per-contract paired comparison isolates the configuration effect, all within about 1,800 runs.',
+        'The configurations were evaluated on different months with different contract mixes, and labelled contracts can be reused.'),
+      no('c', 'Report results per contract type, keeping each configuration on its own month\'s sample.',
+        'Segmenting results removes the mix problem.',
+        'Each month\'s sample has different and small numbers of each contract type, so per-type results still compare different contracts with uneven counts.',
+        'Segments with few contracts give unstable comparisons, and the overall picture stays confounded.',
+        'Both months had contained large and similar numbers of each contract type.'),
+      no('d', 'Adjust October\'s score downward by the historical accuracy gap between NDAs and supply agreements.',
+        'A statistical correction can remove the mix effect without new runs.',
+        'The historical gap was measured on other configurations and may not apply to either configuration under test.',
+        'The adjusted number rests on an assumption that may be wrong, so the decision remains uncertain.',
+        'A validated adjustment model had been built for these exact configurations.'),
+    ],
+    decidingClue: 'The two configurations were tested on different months with different contract mixes, while labelled contracts can be reused.',
+    explanation: 'An interpretable comparison holds the case set constant so the only difference is the configuration. Running both configurations on the same labelled contracts and comparing per contract removes the mix confound. More trials, segment reports or statistical adjustments do not cure a design that compares different inputs.',
+    sources: ['eval-tests'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-design-factorial-attribution',
+    objective: 'ccarp-4.4',
+    stem: `A support-automation team built a candidate that changes two things at once: a rewritten system prompt and a move from a mid-tier to a top-tier model. On 250 cases with five trials each, the candidate resolves 91% of cases versus 84% for the baseline. Finance will approve the top tier only if the prompt rewrite alone cannot deliver most of the gain. The budget allows about 5,000 more runs. Which experimental design answers the question finance is asking?
+
+Select ONE.`,
+    options: [
+      ok('a', 'Test all four prompt and model combinations on the same 250 cases with five trials each, paired by case.',
+        'A two-by-two design on identical cases measures the prompt effect, the model effect and their interaction separately, which shows how much of the gain the prompt alone delivers, within the 5,000-run budget.',
+        'The candidate changes the prompt and the model at once, and finance needs to know what the prompt alone achieves.'),
+      no('b', 'Re-run the existing baseline and candidate with ten trials each to confirm the 7-point gain.',
+        'A more reliable estimate of the total gain answers the question.',
+        'Finance asks how much of the gain comes from the prompt alone, which a comparison of the two existing configurations cannot separate.',
+        'A precise total gain is obtained while attribution between prompt and model remains unknown.',
+        'Finance had asked only whether the combined change was a real improvement.'),
+      no('c', 'Ask an LLM judge to explain which change caused each improved case in the candidate\'s transcripts.',
+        'A model can attribute improvements by reading transcripts.',
+        'A judge reading transcripts can only speculate about causes; it cannot observe what the old model would have done with the new prompt.',
+        'The attribution is plausible-sounding but unverified, and finance decides on guesswork.',
+        'Controlled runs had been impossible and only qualitative evidence were available.'),
+      no('d', 'Deploy the candidate to 10% of traffic and compare resolution rates with the remaining 90%.',
+        'Live traffic gives the most realistic measure of the gain.',
+        'A live split still changes prompt and model together, so it cannot isolate the prompt effect.',
+        'Production exposure is added while the attribution question remains unanswered.',
+        'The question had been whether the combined change performs as well live as it did offline.'),
+    ],
+    decidingClue: 'Two factors changed together and the decision depends on the effect of one of them alone.',
+    explanation: 'When a candidate bundles changes and the decision depends on one of them, a factorial design is needed. Testing every combination on the same cases separates each effect and their interaction. More trials, transcript reading and live splits all compare the bundled change and cannot attribute the gain.',
+    sources: ['eval-tests'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-design-stratified-budget',
+    objective: 'ccarp-4.4',
+    stem: `An identity-verification provider must compare two prompts for its support agent before a release. Production traffic is 70% billing, 25% technical and 5% account-security cases; policy treats any account-security regression as a release blocker. The labelled pool holds 900 billing, 300 technical and 60 account-security cases. Run-to-run variance is moderate, so the team plans three trials per case, and the budget allows about 1,200 runs, enough for about 200 cases per configuration. Which TWO design choices yield an interpretable comparison within this budget?
+
+Select TWO.`,
+    options: [
+      no('a', 'Sample 200 cases at random in proportion to production traffic.',
+        'A proportional sample is the unbiased way to estimate production performance.',
+        'A proportional sample of 200 contains about 10 account-security cases, too few to detect a regression in the category that blocks release.',
+        'The blocking category is measured too imprecisely to support a release decision.',
+        'All categories had carried equal stakes and only the overall rate mattered.'),
+      ok('b', 'Oversample account-security, using about 50 of its 60 cases, and fill the rest by category.',
+        'Deliberately oversampling the critical category gives enough cases to detect a regression there, while the remaining cases still cover billing and technical traffic.',
+        'Account-security is only 5% of traffic, but any regression in it blocks release, and 60 labelled cases exist.'),
+      no('c', 'Drop account-security from the comparison, since 5% of traffic barely affects the overall result.',
+        'Small categories can be ignored when they move the average little.',
+        'Policy treats any account-security regression as a release blocker regardless of its share of traffic.',
+        'The release decision ignores the one category that can block it.',
+        'Account-security cases had been handled by a separate system outside this agent.'),
+      ok('d', 'Report paired results per category, re-weighting to the production mix for the overall figure.',
+        'Per-category results make the blocking category visible on its own, and re-weighting corrects the oversampling so the overall number still reflects production traffic.',
+        'Policy blocks release on an account-security regression, and an oversampled set no longer matches the 70/25/5 production mix.'),
+      no('e', 'Use one trial each on 400 random cases per configuration to maximise the number of cases.',
+        'More distinct cases always beats repeated trials.',
+        'Run-to-run variance is moderate and a random 400 still includes only about 20 account-security cases, each run once.',
+        'The critical category stays underpowered and per-case results mix configuration effects with run noise.',
+        'Run-to-run variance had been negligible and all categories carried equal stakes.'),
+    ],
+    decidingClue: 'A 5% category can block release on its own, and a proportional sample within the budget would hold only about 10 such cases.',
+    explanation: 'With a fixed budget and a small but decisive stratum, the design must oversample that stratum and report it separately, then re-weight to the production mix for the overall estimate. Proportional or purely random sampling leaves the critical category underpowered, and dropping it ignores the release rule.',
+    sources: ['eval-tests'],
+  }),
+
+  // ---------------- 4.5 Root-Cause Isolation from Logs and Traces ----------------
+  mk({
+    familyId: 'ccarp-eval-rca-stale-retrieval',
+    objective: 'ccarp-4.5',
+    stem: `Employees of a multinational report that the HR assistant gives outdated parental-leave answers. A representative trace:
+
+\`\`\`
+user: How much parental leave do I get in Ireland?
+retrieve(top_k=4):
+  [1] hr-policy-ireland-2022.pdf §4.2  "...entitled to 26 weeks..."  score 0.91
+  [2] hr-policy-ireland-2022.pdf §4.3                                 score 0.88
+  [3] hr-faq-general.md                                               score 0.71
+  [4] hr-policy-uk-2024.pdf §5.1                                      score 0.69
+index also contains: hr-policy-ireland-2025.pdf §4.2 "...entitled to 30 weeks..." (not retrieved)
+answer: "You are entitled to 26 weeks [hr-policy-ireland-2022.pdf §4.2]."
+\`\`\`
+
+Which root cause and corrective action does the trace support?
+
+Select ONE.`,
+    options: [
+      no('a', 'Hallucination; add a grounding check that verifies each answer claim against its cited passage.',
+        'An outdated answer means the model invented or misstated a fact.',
+        'The answer matches its cited passage exactly; the problem is which passage was retrieved, so a grounding check would pass it.',
+        'The grounding check passes the outdated answer and employees keep receiving it.',
+        'The answer had contradicted the passage it cited.'),
+      no('b', 'Prompt failure; add an instruction to always prefer the most recent policy when answering.',
+        'The model chose the old policy when a newer one was available to it.',
+        'The 2025 policy was never retrieved, so the model had no newer policy in context to prefer.',
+        'The instruction has nothing to act on, and outdated answers continue.',
+        'Both the 2022 and 2025 policies had appeared in the retrieved context.'),
+      ok('c', 'Retrieval failure; tag documents with effective dates and exclude superseded versions from the index.',
+        'Excluding superseded versions, or filtering on effective date, stops the 2022 policy from outranking the current one, so the correct 30-week passage is what reaches the model.',
+        'The superseded 2022 policy ranked first while the 2025 policy in the same index was not retrieved, and the answer faithfully reflects what was retrieved.'),
+      no('d', 'Model mismatch; move the answer step to a more capable model tier for policy questions.',
+        'A stronger model will recognise that the policy is out of date.',
+        'The model answered correctly from what it received; no tier can use a passage it was never given.',
+        'Cost rises and the same outdated answers are returned.',
+        'The correct policy had been in context and the model had misread or ignored it.'),
+    ],
+    decidingClue: 'The answer faithfully matches the top retrieved passage, which is a superseded policy, while the current policy sits in the index unretrieved.',
+    explanation: 'Isolate the failing stage by checking each hand-off. Here the generation step is faithful to its input, and the error enters at retrieval, where a superseded document outranks the current one. Version metadata and filtering fix it. Grounding checks, prompt rules and model upgrades act on a stage that is working.',
+    sources: ['eng-context'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-rca-unfaithful-generation',
+    objective: 'ccarp-4.5',
+    stem: `An e-commerce assistant told several customers they could return items within 45 days. Policy allows 30. A trace from one conversation:
+
+\`\`\`
+retrieve(top_k=3):
+  [1] returns-policy.md §2  "Items may be returned within 30 days of delivery."  score 0.94
+  [2] returns-policy.md §3  "Electronics must be unopened."                    score 0.82
+  [3] shipping-faq.md §1                                                       score 0.64
+model: temperature=1.0
+answer: "You can return items within 45 days of delivery [returns-policy.md §2]."
+\`\`\`
+
+The same pattern appears in 3% of returns answers sampled from logs; retrieval surfaced the correct passage in all of them. Which root cause and corrective action does the evidence support?
+
+Select ONE.`,
+    options: [
+      ok('a', 'Hallucination; require the answer to quote its supporting text and check that cited passages contain the claim.',
+        'Quoting the source span anchors the answer to the retrieved text, and an automated check that the cited passage contains the stated figure blocks unfaithful answers before customers see them.',
+        'The correct passage was retrieved first in every sampled case, yet the answer stated 45 days while citing a passage that says 30.'),
+      no('b', 'Retrieval failure; increase top_k and add a reranker so the returns policy ranks higher.',
+        'Wrong answers in a RAG system usually come from poor retrieval.',
+        'The correct passage was already ranked first in every sampled failure.',
+        'Retrieval changes add cost and latency while the answer step keeps misstating the figure.',
+        'The correct passage had been missing or ranked low in the failing traces.'),
+      no('c', 'Stale index; rebuild the index so it reflects the current returns policy.',
+        'The 45-day figure must come from an outdated document.',
+        'The retrieved passage already says 30 days, and no retrieved document mentions 45.',
+        'Re-indexing costs time and changes nothing about the misstatement.',
+        'An older policy stating 45 days had been retrieved alongside the current one.'),
+      no('d', 'Tool error; add structured error handling around the retrieval call.',
+        'Unexpected values usually come from a failed tool call.',
+        'The retrieval call succeeded and returned the correct passage with a high score.',
+        'Error handling is added to a step that is not failing, and the misstatement remains.',
+        'The retrieval tool had returned an error or empty result that the model ignored.'),
+    ],
+    decidingClue: 'The correct passage was retrieved first in every case, yet the answer cites it while stating a different figure.',
+    explanation: 'When the right evidence reaches the model and the answer contradicts its own citation, the failure is in generation. Requiring quoted support and verifying that cited passages contain the claim targets that stage. The high temperature may contribute and is worth reviewing, but retrieval, indexing and tool handling are already working.',
+    sources: ['guard-hallucinations'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-rca-masked-tool-error',
+    objective: 'ccarp-4.5',
+    stem: `A retail support orchestrator delegates order questions to an orders subagent. After a credential rotation, customers began hearing that they had no orders on file. A trace:
+
+\`\`\`
+orchestrator -> orders_subagent: "List recent orders for customer 55102"
+orders_subagent -> get_orders(customer_id=55102)
+  tool_result: isError=true  "403 Forbidden: token missing scope orders:read"
+orders_subagent -> orchestrator: "No orders found for customer 55102."
+orchestrator -> customer: "I couldn't find any orders on your account."
+\`\`\`
+
+The same pattern appears in every order lookup since the rotation. Which root cause and corrective action does the trace support?
+
+Select ONE.`,
+    options: [
+      no('a', 'Orchestrator hallucination; instruct the orchestrator to double-check claims before replying.',
+        'The orchestrator invented the claim that no orders exist.',
+        'The orchestrator faithfully relayed what the subagent reported; the error was converted into an empty result one step earlier.',
+        'The orchestrator double-checks a false report it has no means to verify, and customers still hear they have no orders.',
+        'The subagent had reported orders correctly and the orchestrator had misstated them.'),
+      no('b', 'Retrieval failure; re-index the order database so customer 55102\'s orders can be found.',
+        'Missing results mean the data cannot be found by the search.',
+        'The tool returned a permission error, not an empty search result; the orders were never searched.',
+        'Re-indexing changes nothing while the token still lacks the orders:read scope.',
+        'The tool had returned a successful empty result for a customer whose orders exist.'),
+      no('c', 'Model mismatch; move the orders subagent to a larger model tier to handle tool output better.',
+        'A more capable model would interpret the tool result correctly.',
+        'The failure is a design gap in how errors are reported upward, plus a missing token scope, neither of which a larger model fixes reliably.',
+        'Cost rises and the missing scope still blocks every lookup.',
+        'The same subagent had handled error results correctly on a larger tier with the same prompt.'),
+      ok('d', 'Masked tool error; restore the scope and have the subagent report structured errors instead of empty results.',
+        'Restoring orders:read fixes the immediate outage, and requiring the subagent to return an error status with type and retryability lets the orchestrator tell customers the lookup failed rather than that no orders exist.',
+        'The tool returned isError with a 403 missing-scope message, and the subagent reported it as "No orders found".'),
+    ],
+    decidingClue: 'The tool returned a 403 missing-scope error, which the subagent reported as a valid empty result.',
+    explanation: 'Following the trace hop by hop shows the error entering at the tool and being converted into a false empty result by the subagent. The fix has two parts: restore the missing scope, and make subagents propagate structured failures so "lookup failed" is never presented as "no data". Hallucination, retrieval and model-tier fixes target the wrong hop.',
+    sources: ['mcp-spec-tools', 'eng-multi-agent'],
+  }),
+  mk({
+    familyId: 'ccarp-eval-rca-model-mismatch',
+    objective: 'ccarp-4.5',
+    stem: `A logistics company's planning agent turns customer requests into multi-step shipment plans. Two weeks ago, to cut cost, the planning step moved from a top-tier model to the smallest tier; the prompt and tools were unchanged. Since then:
+
+\`\`\`
+plans with <= 3 dependent steps   success 96% (before: 96%)
+plans with >= 6 dependent steps   success 61% (before: 94%)
+replay of 100 failed >=6-step requests on the previous tier, same prompt: 93% success
+\`\`\`
+
+Failed plans typically order steps incorrectly or drop a dependency. Tool calls succeed and retrieved data is correct. Which root cause and corrective action does the evidence support?
+
+Select ONE.`,
+    options: [
+      no('a', 'Prompt failure; add few-shot examples of long plans to the planning prompt for the smallest tier.',
+        'Long-plan failures show the prompt does not teach planning well enough.',
+        'The same prompt succeeds 93% of the time on the previous tier for the very requests that fail, so the prompt is not the variable that changed.',
+        'Prompt work may help a little, but the gap caused by the tier change largely remains for long plans.',
+        'Failures had also occurred on the previous tier with the same prompt.'),
+      ok('b', 'Model mismatch; route plans with many dependent steps to the larger tier and keep short plans on the small tier.',
+        'Routing by plan complexity restores the larger tier where the replay shows it is needed, while short plans, which succeed equally on the small tier, keep most of the cost saving.',
+        'Success fell only for plans of six or more steps after the tier change, and the same requests succeed 93% of the time on the previous tier.'),
+      no('c', 'Tool error; add retries and structured error handling around the shipment-planning tools.',
+        'Broken plans usually come from failing tools.',
+        'Tool calls succeed and retrieved data is correct; the failures are in step ordering and dependencies.',
+        'Engineering effort goes into a working component while long plans keep failing.',
+        'Traces had shown tool errors or timeouts in the failing plans.'),
+      no('d', 'Retrieval failure; add more shipment-rule documents to the planner\'s context.',
+        'Missing reference material causes dropped dependencies.',
+        'Retrieved data is correct, and the same context produces correct plans on the previous tier.',
+        'Context grows and cost rises without addressing the small tier\'s weaker multi-step reasoning.',
+        'The failing plans had violated rules that were absent from the context.'),
+    ],
+    decidingClue: 'Failures rose only for long plans after the tier change, and replaying the same requests on the previous tier with the same prompt restores 93% success.',
+    explanation: 'A controlled replay that changes only the model isolates model mismatch: the smaller tier lacks the reasoning capacity for long dependency chains. Routing by complexity fixes the failure while preserving savings on simple plans. Prompt, tool and retrieval changes target components the evidence shows are working.',
+    sources: ['api-models'],
+  }),
   // @@END@@
 ];
