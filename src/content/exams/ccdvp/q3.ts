@@ -275,7 +275,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Model cost per session as a sum over turns, with history input growing each turn, the cached prompt at read rates, and a turn-count distribution.',
+        text: 'Model per-session cost as a sum over turns with growing history, cached-prefix reads, and a distribution of turn counts.',
         correct: true,
         whyItWorks: 'It captures the real driver, history that grows every turn, prices the stable prefix at cache-read rates, and uses the expected turn distribution including the long tail, so finance can see each assumption.',
         supportingClue: 'Sessions will average nine turns with a tail past twenty, and the full history is re-sent on every turn.',
@@ -567,7 +567,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Cache the manual as a stable prefix with a breakpoint after it, so repeat questions read it from cache instead of reprocessing it.',
+        text: 'Cache the manual as a stable prefix with a breakpoint after it, so repeat questions read it instead of reprocessing it.',
         correct: true,
         whyItWorks: 'The manual is identical across requests and reused within minutes, so a cached prefix avoids re-processing 90,000 tokens and cuts time to first token for every follow-up question.',
         supportingClue: 'Technicians ask several questions about the same manual within a few minutes, and the manual changes only quarterly.',
@@ -834,7 +834,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Redact card numbers deterministically before the model call, using pattern and checksum detection that leaves order numbers intact.',
+        text: 'Redact card numbers before the model call, with pattern and checksum detection that leaves order numbers intact.',
         correct: true,
         whyItWorks: 'Redacting before the call keeps card numbers out of the model input, the logged request and the summary at once, and checksum validation distinguishes card numbers from order numbers.',
         supportingClue: 'Transcripts must not reach the model with full card numbers, and order numbers must survive into summaries.',
@@ -1333,7 +1333,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Allow images only from the internal wiki host at render time, by sanitizing output and enforcing a content security policy.',
+        text: 'Allow only internal wiki-host images at render time, via output sanitizing and a content security policy.',
         correct: true,
         whyItWorks: 'It blocks the channel itself: whatever the model outputs, the browser will not fetch an external URL, so encoded data has nowhere to go, and legitimate wiki diagrams still render.',
         supportingClue: 'Data leaves when the browser fetches an external image, and legitimate diagrams come only from the internal wiki host.',
@@ -1425,7 +1425,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Configure workload identity federation so each pipeline trades its signed identity token for short-lived, scoped credentials.',
+        text: 'Set up workload identity federation so each pipeline trades its signed token for short-lived, scoped credentials.',
         correct: true,
         whyItWorks: 'No static secret exists to leak; credentials are issued per run, expire quickly, and can be scoped to each pipeline\'s identity.',
         supportingClue: 'The platform supports federation with the CI provider, and security wants static credentials removed entirely.',
@@ -1641,7 +1641,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Emit a structured event per security-relevant action with identities, tool, record IDs, decision and approver to append-only storage.',
+        text: 'Write a structured event per sensitive action, with identities, record IDs, decision and approver, to append-only storage.',
         correct: true,
         whyItWorks: 'It records who did what to which record and under whose approval, references patients only by record ID, and append-only storage keeps operators from altering it for the six-year retention.',
         supportingClue: 'Patient details must stay out of logs, every claim has a stable record ID, and operators must not be able to alter the trail.',
@@ -1977,7 +1977,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Run the reviewer in shadow mode, logging findings without showing or blocking them, and compare against human review outcomes.',
+        text: 'Run the reviewer in shadow mode, logging findings without showing or blocking them, and compare with human reviews.',
         correct: true,
         whyItWorks: 'Shadow mode produces precision and recall data by category against human review and later defects, with no noise for developers, which is the evidence needed before any gating decision.',
         supportingClue: 'Nobody knows how often its findings are correct or how they compare with human reviewers, and human review stays in place.',
