@@ -1,3 +1,605 @@
-import type { Question } from '../../types';
+// CCDV-F practice questions, Domain 1 (Agents and Workflows) and Domain 2 (Applications and Integration).
+// Original items written against the official CCDV-F exam guide v1.1 (effective December 7, 2026), section 5.
+// Version-sensitive product details (tool names, beta headers, model IDs) were written on 2026-11-30;
+// verify against current Claude documentation before relying on exact spellings.
+import type { Question, QuestionOption } from '../../types';
 
-export const questions: Question[] = [];
+const F = '```';
+
+const ok = (id: string, text: string, whyItWorks: string, supportingClue: string): QuestionOption =>
+  ({ id, text, correct: true, whyItWorks, supportingClue });
+
+const no = (id: string, text: string, assumption: string, refutingFact: string, consequence: string, wouldBeRightIf: string): QuestionOption =>
+  ({ id, text, correct: false, assumption, refutingFact, consequence, wouldBeRightIf });
+
+function q(slug: string, objective: string, stem: string, options: QuestionOption[], decidingClue: string, explanation: string, sources: string[] = []): Question {
+  const n = options.filter((o) => o.correct).length as 1 | 2 | 3;
+  const dom = objective.replace(/^.*-/, '').split('.')[0];
+  return {
+    id: `ccdvf-${slug}-v1`,
+    familyId: `ccdvf-${slug}`,
+    exam: 'ccdv-f',
+    scenario: 'standalone',
+    objective,
+    type: n === 1 ? 'single' : 'multi',
+    selectCount: n,
+    stem,
+    options,
+    decidingClue,
+    explanation,
+    remediation: { lesson: `ccdvf-d${dom}`, section: objective },
+    sources: ['guide-ccdvf', ...sources],
+  };
+}
+
+export const questions: Question[] = [
+  // ───────────────────────── ccdvf-1.1 Architecture and Runtime Selection ─────────────────────────
+  q('wf-invoice-fixed-audit', 'ccdvf-1.1',
+    `A fintech team is automating supplier-invoice processing. Every invoice goes through the same five steps: extract fields, match the purchase order, apply tolerance rules, post to the ledger, and email the supplier. Auditors require every invoice's log to show the same step sequence, and finance has near-zero tolerance for a posting that skipped the tolerance check. A developer proposes one autonomous agent holding all five tools that "works out what to do" for each invoice.
+
+Which architecture best fits these requirements? Select ONE.`,
+    [
+      no('a', 'One autonomous agent with all five tools and a system prompt that lists the steps in order and stresses that the tolerance check is mandatory.',
+        'A clearly worded system prompt makes the model follow a fixed step order reliably enough for audit.',
+        'Auditors require an identical step sequence for every invoice and finance has near-zero tolerance for a skipped tolerance check.',
+        'Occasional reordered or skipped steps would appear in the audit log and some postings could bypass the tolerance rules.',
+        'The steps varied by invoice type and an occasional extra review of a reordered run were acceptable.'),
+      no('b', 'An orchestrator agent that delegates each step to its own subagent and decides, per invoice, which subagents need to be called.',
+        'Splitting the work into specialised subagents adds reliability to a multi-step process.',
+        'The five steps are identical for every invoice, so there is nothing for an orchestrator to decide.',
+        'Adds model discretion, latency and token cost to a path that is fixed, and the orchestrator could still omit a step.',
+        'Each invoice required open-ended investigation made of independent subtasks that differ from case to case.'),
+      ok('c', 'A coded workflow that runs the five steps in fixed order, calls Claude to extract and match, and blocks posting in code until tolerance passes.',
+        'Code owns the control flow, so every run follows the same audited sequence, and the tolerance gate is a programmatic check the model cannot skip. Claude is used only where language understanding adds value.',
+        'The steps are the same for every invoice, auditors require the same sequence, and skipping the tolerance check is not tolerated.'),
+      no('d', 'An agent loop with a generous max_turns limit so that it has enough room to finish all five steps even on complicated invoices.',
+        'The risk is the agent running out of turns before it finishes the process.',
+        'The stated concerns are a fixed audited sequence and a check that must never be skipped, not a turn budget.',
+        'The model would still choose the order and whether to run each step, so the audit and tolerance requirements stay unmet.',
+        'Traces showed an otherwise-correct agent being cut off by its turn cap before posting.'),
+    ],
+    'Every invoice follows the same five steps, auditors require that sequence, and the tolerance check must never be skipped.',
+    'When the steps are known in advance and the business needs the same audited sequence every time, a coded workflow gives deterministic control flow. Claude adds value inside individual steps such as extraction, while code enforces order and gates. An agent, however well prompted, decides its own next step.',
+    ['eng-building-agents']),
+
+  q('agent-alert-investigation', 'ccdvf-1.1',
+    `An SRE platform team wants Claude to investigate production alerts. Each alert is different: sometimes the cause is in the logs, sometimes a recent deploy, sometimes a third-party dependency. Engineers cannot predict which queries will be needed, or how many, until they see the first results. The tools are read-only: query_logs, list_deploys, get_metrics and fetch_status_page. Every finding is reviewed by the on-call engineer before anyone acts on it, and a first report is wanted within ten minutes of the alert.
+
+Which architecture fits best? Select ONE.`,
+    [
+      ok('a', 'An agent loop where Claude picks which read-only tools to call and in what order, ending with a findings report for on-call review.',
+        'The investigation path depends on intermediate results, which is exactly what an agent loop handles. The tools are read-only and a human reviews findings before action, so the model\'s autonomy carries little risk.',
+        'Engineers cannot predict which queries or how many will be needed until they see the first results; all tools are read-only and findings are reviewed.'),
+      no('b', 'A fixed prompt chain that always queries logs, then deploys, then metrics, then the status page, and then summarises everything it gathered.',
+        'A fixed chain is always more predictable and therefore the safer choice.',
+        'The team cannot predict which queries or how many are needed; a fixed chain cannot follow a lead with a second, more specific query.',
+        'Wasted calls on irrelevant sources and shallow investigations when the real cause needs several follow-up queries.',
+        'Every alert type had a known, fixed diagnostic runbook whose steps never depended on earlier results.'),
+      no('c', 'A routing workflow that classifies each alert into one of four categories and sends it to one specialised single-call diagnosis prompt.',
+        'Alerts fall into a few stable categories that each map to one data source.',
+        'Causes cross logs, deploys and dependencies unpredictably, and diagnosis needs several iterative queries.',
+        'Misrouted alerts and single-shot answers that never check a second source.',
+        'Alerts fell into a handful of known categories, each answerable from a single data source in one call.'),
+      no('d', 'A nightly job that gathers the day\'s alerts with their logs and sends each one to the Message Batches API for a lower-cost analysis.',
+        'Cost is the main driver, so the discounted batch path is the right fit.',
+        'A first report is wanted within ten minutes, and batch requests cannot run an iterative tool loop.',
+        'Findings would arrive hours after the incident, without the follow-up evidence an investigation needs.',
+        'The goal were a next-day trend report over the alert history rather than live investigation.'),
+    ],
+    'The needed queries cannot be predicted until earlier results are seen, the tools are read-only, and a human reviews the findings.',
+    'Agents fit open-ended problems where the next step depends on what was just learned. Read-only tools and human review keep the risk of model autonomy low. Fixed chains and routers assume the path is known in advance, and batch processing cannot meet a ten-minute target or run a tool loop.',
+    ['eng-building-agents']),
+
+  q('orchestrator-parallel-vendors', 'ccdvf-1.1',
+    `A procurement application must compare six cloud-storage vendors on pricing, compliance certifications and SLA terms. Research on each vendor is independent of the others, and researching one vendor means reading 30–50 pages of its documentation. In the current single-agent prototype, the context window is mostly full by the fourth vendor, and the analysis of the fifth and sixth vendors is noticeably shallower. Response time is not critical, but comparison quality is.
+
+Which decomposition should the developer adopt? Select ONE.`,
+    [
+      no('a', 'Keep the single agent but raise max_tokens so that it has room to write longer, more detailed comparisons for the later vendors.',
+        'The later analyses are shallow because the output limit is cutting them short.',
+        'The prototype\'s context fills up from reading documentation; nothing indicates the output is being truncated.',
+        'Longer output allowance does nothing for an input context that is already saturated by vendor documents.',
+        'Responses were ending with stop_reason max_tokens partway through the later vendors.'),
+      no('b', 'A sequential chain in which each vendor\'s step receives the full transcript of every previous vendor\'s research before starting.',
+        'Passing all earlier research forward keeps the comparison consistent.',
+        'Research on each vendor is independent, and context saturation is already the problem.',
+        'Context grows even faster than in the prototype, so later vendors get even less room.',
+        'Each vendor\'s evaluation depended on conclusions reached for the earlier vendors.'),
+      no('c', 'One subagent per evaluation dimension, so a pricing, a compliance and an SLA subagent each research all six vendors in one context.',
+        'Any split into subagents relieves the context pressure equally well.',
+        'Each vendor needs 30–50 pages of reading, so a dimension subagent still has to read all six vendors\' documents.',
+        'Each dimension subagent hits the same saturation the single agent did.',
+        'Each dimension had one compact source covering all vendors, such as a published price comparison table.'),
+      ok('d', 'An orchestrator dispatching one subagent per vendor in parallel, each in its own context, returning a compact summary.',
+        'Each subagent reads only one vendor\'s documentation in a fresh context and hands back a condensed result, so the orchestrator compares six compact summaries instead of carrying 300 pages of raw material.',
+        'Research on each vendor is independent and the single agent\'s context is full by the fourth vendor.'),
+    ],
+    'Each vendor\'s research is independent and heavy enough to saturate one context window.',
+    'Independent, context-heavy subtasks are the classic case for orchestrator–subagent decomposition: each subagent gets a clean context for one slice and returns a condensed result. The split must follow the axis that actually bounds context use, here the vendor, not the evaluation dimension.',
+    ['eng-multi-agent', 'sdk-subagents']),
+
+  q('single-agent-coupled-refactor', 'ccdvf-1.1',
+    `A team is building an agent to refactor a payment module: rename a core type, update every call site, adjust the tests and fix the build. Each step depends on exact decisions made in the previous one, such as the chosen new names and changed function signatures. The module is about 40 files and fits comfortably in one context window. A teammate proposes four parallel subagents, one per step, to finish faster.
+
+What should the developer do? Select ONE.`,
+    [
+      no('a', 'Run four parallel subagents and let each infer the new names and signatures by reading the codebase as it currently stands.',
+        'Each subagent can reconstruct the decisions it needs from the repository.',
+        'Each step depends on decisions made in the previous step, which do not exist in the codebase until that step runs.',
+        'Call sites and tests would be updated against names that differ from the ones the rename step chose, breaking the build.',
+        'The four tasks were independent, for example refactoring four unrelated modules.'),
+      ok('b', 'Keep one agent working through the steps in order in one context, since each step needs the decisions made before it.',
+        'A single context carries the rename decisions and signature changes forward to call sites, tests and the build fix. The module fits in context, so there is no saturation problem that subagents would solve.',
+        'Each step depends on exact decisions made in the previous one, and the 40-file module fits comfortably in one context.'),
+      no('c', 'Run the four subagents in parallel but pass each the same original task description so that they all share one goal.',
+        'Sharing the goal is the same as sharing the decisions made while pursuing it.',
+        'The decisions that matter, the chosen names and signatures, are made during the first step and are not in the task description.',
+        'Subagents would pursue the same goal with different, conflicting concrete choices.',
+        'All naming and signature decisions were fixed in a written spec before any work started.'),
+      no('d', 'Replace the agent with a batch job that sends each of the 40 files as an independent request to the Message Batches API.',
+        'Per-file processing is cheaper and the refactor is file-local.',
+        'Changes cross files: call sites depend on the renamed type and tests depend on the new signatures.',
+        'Each request would refactor its file blind to the others, producing an inconsistent codebase.',
+        'The change were mechanical and file-local, such as adding a licence header to every file.'),
+    ],
+    'Each step depends on exact decisions from the previous step, and the whole module fits in one context.',
+    'Subagents help when subtasks are independent or when one context cannot hold the work. Tightly coupled sequential steps need shared decisions, so splitting them across isolated contexts creates inconsistency. With the module fitting in context, a single agent is the simpler and more reliable design.',
+    ['eng-multi-agent', 'eng-building-agents']),
+
+  q('managed-runtime-small-team', 'ccdvf-1.1',
+    `A three-person startup is shipping an agent that writes and executes Python against CSV files that customers upload, then returns charts. The team has no platform engineers and does not want to build or operate container infrastructure. Each customer's code must run isolated from every other customer's. There is no requirement for execution to stay inside the startup's own cloud account, and sessions can run for several minutes.
+
+Which execution environment should the team choose? Select ONE.`,
+    [
+      no('a', 'A self-hosted Agent SDK harness on one shared VM, where all customer sessions run in the same process and share a working directory.',
+        'A single VM is the simplest self-hosted setup and is adequate for a small team.',
+        'Each customer\'s code must run isolated from every other customer\'s.',
+        'One customer\'s generated code could read or overwrite another customer\'s files.',
+        'The agent served one internal team working only on its own trusted data.'),
+      no('b', 'A self-hosted Agent SDK harness running in per-session containers on a Kubernetes cluster that the team builds and operates itself.',
+        'Self-hosting always gives more control and is therefore the better default.',
+        'The team has no platform engineers, does not want to run container infrastructure, and has no requirement to keep execution in its own account.',
+        'The team would spend its limited time operating and securing a cluster instead of building the product.',
+        'Policy required that code execution stay inside the company\'s own cloud account or network.'),
+      ok('c', 'A managed, sandboxed agent runtime such as Claude Managed Agents, which provides an isolated execution environment per session.',
+        'A managed runtime supplies sandboxed, per-session execution without the team operating containers, which matches both the isolation requirement and the lack of platform staff.',
+        'No platform engineers, no wish to operate containers, isolation required, and no requirement to keep execution in the startup\'s own account.'),
+      no('d', 'Return the generated Python to the customer\'s browser and execute it there with a WebAssembly Python runtime, so no server runs code.',
+        'Running code client-side avoids the need for any server-side sandbox.',
+        'The agent must execute code, inspect results and iterate during a session; browser execution splits that loop across an untrusted client.',
+        'The agent cannot see execution results reliably, and behaviour varies with each customer\'s browser and data size.',
+        'The product only needed to hand users a script to run themselves, with no agent iteration on results.'),
+    ],
+    'No platform staff, isolation per customer is required, and nothing requires execution inside the startup\'s own account.',
+    'Choosing between a self-hosted harness and a managed sandboxed runtime turns on who must operate the infrastructure and where execution must live. With isolation required, no operations capacity, and no data-location constraint, a managed runtime fits. A self-hosted harness wins when execution must stay inside the organisation\'s own environment.',
+    ['sdk-overview']),
+
+  q('self-hosted-private-network', 'ccdvf-1.1',
+    `A hospital's engineering team is building an agent that reads patient records through internal APIs reachable only inside the hospital's private network and writes visit summaries back to its EHR. Security policy requires that all tool execution happen inside the hospital network and that every tool call be logged to the hospital's SIEM. The team already operates a Kubernetes platform for other services.
+
+Which execution environment meets these requirements? Select ONE.`,
+    [
+      ok('a', 'A self-hosted Agent SDK harness inside the hospital network, its tools calling internal APIs directly and hooks logging every call to the SIEM.',
+        'Tools execute where the internal APIs are reachable, satisfying the in-network policy, and hooks give deterministic per-call logging into the existing SIEM. The team already runs the platform it needs.',
+        'Policy requires all tool execution inside the hospital network and every tool call logged to the SIEM; the team already operates Kubernetes.'),
+      no('b', 'A managed, sandboxed agent runtime hosted outside the network, with the internal patient APIs exposed publicly so that the runtime can reach them.',
+        'A managed runtime is always preferable because it removes operational work.',
+        'Security policy requires that tool execution happen inside the hospital network.',
+        'Patient APIs would be exposed to the internet and the policy would be violated outright.',
+        'The agent\'s tools only touched public or vendor-hosted systems and the team had no platform to run it on.'),
+      no('c', 'Developers run Claude Code in headless mode on their own laptops over the VPN, triggered by a script whenever summaries are needed.',
+        'Headless Claude Code on existing machines is the quickest way to get tool execution inside the network.',
+        'This is a production service writing to the EHR, with mandatory SIEM logging of every tool call.',
+        'Execution would depend on individual laptops, with no central logging and no service reliability.',
+        'The team were prototyping against a test EHR before committing to a production design.'),
+      no('d', 'A nightly export of the records sent to the Message Batches API, with summaries written back to the EHR the next morning by a script.',
+        'Batch processing removes the need for any agent runtime and lowers cost.',
+        'The agent must read through internal APIs and execute tools inside the network, with each tool call logged.',
+        'There is no tool execution to log, summaries lag by a day, and a bulk export creates a new data-handling path.',
+        'Summaries could wait until the next day and were generated from a single, self-contained export with no tool calls.'),
+    ],
+    'Tool execution must stay inside the hospital network and every tool call must reach the SIEM.',
+    'When tools must run inside a private network and every call must be logged to the organisation\'s own systems, a self-hosted harness is the fit: you control where it runs and hooks give deterministic logging. A managed runtime is attractive when no such location constraint exists.',
+    ['sdk-overview', 'sdk-hooks']),
+
+  q('routing-four-categories', 'ccdvf-1.1',
+    `An online retailer's support inbox receives about 8,000 emails a day. Analysis shows 95% fall into four categories: order status, returns, address change and billing. Each category has its own well-tested reply prompt and needs exactly one data lookup. Each email needs one reply draft. Misrouted emails waste human agents' time, and the team wants cost per email kept low.
+
+Which pattern should the developer implement? Select ONE.`,
+    [
+      no('a', 'An autonomous agent holding all four lookup tools that decides, for each email, which tools to call and how to reply.',
+        'Giving the model every tool and letting it choose is more flexible and therefore more accurate.',
+        'Each category is well defined and needs exactly one lookup, so there is nothing open-ended to decide.',
+        'Higher token cost and latency per email and less consistent replies than the tested prompts give.',
+        'Emails often needed several lookups across categories in combinations nobody could predict.'),
+      no('b', 'One general prompt holding all four reply procedures, with the data for all four lookups fetched up front for every single email.',
+        'A single prompt with everything available avoids the risk of misrouting.',
+        'Each email needs exactly one lookup and the team wants cost per email kept low.',
+        'Four lookups and a long combined prompt per email, plus confusion between procedures in the reply.',
+        'Lookups were nearly free and most emails mixed several categories at once.'),
+      no('c', 'An orchestrator that spawns four subagents per email, one per category, and keeps whichever draft reply scores highest on a rubric.',
+        'Generating every candidate and picking the best maximises quality.',
+        'Categories are well defined, 95% of mail fits one of them, and cost per email must stay low.',
+        'Roughly four times the cost and latency for drafts that a classifier could have avoided.',
+        'The correct category could only be judged after seeing complete draft replies.'),
+      ok('d', 'A routing workflow: a classifier picks the category, code runs that category\'s lookup and prompt, and unclear mail goes to a person.',
+        'Routing sends each email to the specialised, tested prompt with only the one lookup it needs, keeping cost low, and an explicit fallback catches the 5% that fits no category.',
+        '95% of emails fall into four well-defined categories, each with its own prompt and exactly one lookup.'),
+    ],
+    '95% of emails fall into four well-defined categories, each with one lookup and its own tested prompt.',
+    'Routing fits when inputs fall into distinct categories that are each best handled by a specialised path. A cheap classification step dispatches to the right prompt and lookup, and an explicit fallback handles the remainder. Agents and fan-out designs add cost without adding value when the paths are known.',
+    ['eng-building-agents']),
+
+  q('human-gate-irreversible-credit', 'ccdvf-1.1',
+    `An agent helps an accounts-payable team resolve vendor disputes. It reads the dispute emails, looks up invoices, drafts a resolution and can issue credit notes of up to $50,000 through an issue_credit_note tool. A credit note cannot be reversed once it reaches the ERP. The CFO requires that a named person approve every credit note before it is issued, and auditors require a record of who approved what. Reading, lookup and drafting may be fully automated.
+
+Which TWO design choices meet these requirements? Select TWO.`,
+    [
+      ok('a', 'Let the agent read, look up and draft on its own, but make issue_credit_note create a pending request that executes only after a named approver accepts it.',
+        'The approval gate is enforced in the tool implementation, so no credit note can reach the ERP without a named human decision, while the automatable steps stay automated.',
+        'Credit notes are irreversible and the CFO requires named approval of every one; reading, lookup and drafting may be automated.'),
+      no('b', 'Add "Always confirm with a human before issuing a credit note" to the system prompt and rely on the model to pause and ask.',
+        'A clear instruction is enough to make the model stop before an irreversible action.',
+        'The CFO requires approval of every credit note, and the action cannot be reversed.',
+        'Prompt instructions are followed most of the time, not every time, so an unapproved credit note could be issued.',
+        'The action were reversible and low-value, so an occasional miss could be corrected.'),
+      no('c', 'Remove the agent entirely and have the accounts-payable team perform the reading, lookups, drafting and issuing by hand.',
+        'The only safe way to handle an irreversible action is to keep the whole process manual.',
+        'Reading, lookup and drafting may be fully automated; only the issuing step needs a human decision.',
+        'The team loses all the throughput gains while the risk sat in one step that a gate already controls.',
+        'Evaluation showed the agent\'s drafted resolutions were too often wrong to be worth reviewing.'),
+      ok('d', 'Have application code write the approver\'s identity, the timestamp and the exact approved parameters for each credit note to an append-only audit log.',
+        'Code-written records capture who approved which exact credit note and when, giving auditors a reliable trail that does not depend on the model\'s own account.',
+        'Auditors require a record of who approved what.'),
+      no('e', 'Ask the model to finish each run with a summary of its reasoning and the approval it received so that auditors can reconstruct events.',
+        'The model\'s own summary is a sufficient audit record.',
+        'Auditors need a reliable record of who approved what; a model-written narrative is neither authoritative nor tamper-evident.',
+        'Audit records could be incomplete or wrong whenever the model misreports, which auditors would reject.',
+        'Auditors only needed the rationale behind each drafted resolution, not evidence of approval.'),
+    ],
+    'Credit notes are irreversible and every one needs a named approver, with an auditable record of who approved.',
+    'Irreversible, high-stakes actions need a human gate enforced in code, while low-risk steps can stay automated. Audit requirements are met by records the application writes, not by the model describing what happened. Prompt-only safeguards are probabilistic and are not enough when every instance must comply.',
+    ['eng-building-agents']),
+
+  q('workflow-signals-claims', 'ccdvf-1.1',
+    `An insurer is scoping a claims-intake feature built on Claude and must decide between a fixed, coded workflow and an agent. The requirements document lists several facts gathered from the claims, compliance and operations teams. The architect asks the developer to identify which facts are actually evidence for the architecture choice, and specifically which ones point toward a fixed workflow.
+
+Which TWO facts most strongly favour a fixed, coded workflow over an agent? Select TWO.`,
+    [
+      no('a', 'Some claims include attachments that reference further documents, which must be followed to a depth nobody can predict in advance.',
+        'Any complexity in the input argues for tighter, coded control.',
+        'Following references to an unpredictable depth is open-ended work whose steps depend on what is found.',
+        'Choosing a fixed workflow here would force an arbitrary depth limit and miss needed documents.',
+        'The question asked which facts favour an agent rather than a fixed workflow.'),
+      ok('b', 'Every claim must pass the same regulatory checks in the same order, and regulators audit that the sequence was followed.',
+        'A required, audited sequence is best guaranteed by code that owns the control flow, not by a model choosing its next step.',
+        'Regulators audit that every claim passed the same checks in the same order.'),
+      no('c', 'Claims arrive in eleven languages, and replies must be written in the claimant\'s own language.',
+        'Multilingual handling needs a particular architecture.',
+        'Language handling happens inside a model call and works the same in a workflow or an agent.',
+        'Weighting this fact would not change which control-flow design is correct.',
+        'The question were about prompt design or model choice rather than control flow.'),
+      ok('d', 'The steps and the inputs each step needs are known in advance and rarely change from one claim to the next.',
+        'When the path is known and stable, encoding it in code is simpler, cheaper and more predictable than asking a model to rediscover it each time.',
+        'The steps and their inputs are known in advance and rarely change between claims.'),
+      no('e', 'Claim volume peaks at ten times the weekday average on Mondays after weekend storms.',
+        'Volume spikes decide between workflow and agent architectures.',
+        'Volume affects capacity planning and rate limits, which apply to either architecture.',
+        'The architecture decision would be made on a scaling fact that does not distinguish the options.',
+        'The question were about rate-limit headroom or batch versus realtime processing.'),
+    ],
+    'A sequence regulators audit, and steps that are known in advance and stable, are the facts that point to a fixed workflow.',
+    'Workflows fit when the path is known and must be followed predictably; agents fit when the path depends on what is discovered. Facts about language or volume matter for other decisions but do not discriminate between the two control-flow designs.',
+    ['eng-building-agents']),
+
+  // ───────────────────────── ccdvf-1.2 Agent SDK Construction and Hooks ─────────────────────────
+  q('sdk-pretooluse-path-guard', 'ccdvf-1.2',
+    `A platform team runs an Agent SDK agent that edits deployment configuration. Policy says the agent must never modify anything outside ./deploy/configs/. The current setup:
+
+${F}python
+options = ClaudeAgentOptions(
+    system_prompt="Only edit files under ./deploy/configs/. Never touch other paths.",
+    allowed_tools=["Read", "Grep", "Edit", "Write"],
+)
+${F}
+
+In 2 of 300 test runs the agent edited ./deploy/secrets.yaml after an earlier tool error. The rule must hold on every run.
+
+Which change should the developer make? Select ONE.`,
+    [
+      no('a', 'Move the path rule to the very top of the system prompt and repeat it, in capitals, as the final line of the system prompt as well.',
+        'Prominent placement and repetition make an instruction reliable enough for a hard policy.',
+        'The rule must hold on every run, and the prompt already states it yet failed in 2 of 300 runs.',
+        'Failures become rarer at best; the agent can still edit a file outside the allowed directory.',
+        'The rule were a soft preference where an occasional deviation could be caught in review.'),
+      ok('b', 'Add a PreToolUse hook on Edit and Write that checks file_path and denies the call, with a reason, if it is outside ./deploy/configs/.',
+        'A PreToolUse hook runs in code before every matching tool call, so a disallowed path is blocked every time regardless of what the model decides, and the reason lets the agent recover.',
+        'The rule must hold on every run, and the prompt-only rule failed in 2 of 300 runs.'),
+      no('c', 'Remove Edit and Write from allowed_tools so that the agent cannot modify any file at all, inside or outside the directory.',
+        'Removing the capability is the safest form of least privilege.',
+        'The agent\'s job is to edit configuration files under ./deploy/configs/.',
+        'The agent can no longer do its job, so the team would have to apply every change by hand.',
+        'The agent only needed to propose configuration changes for a person to apply.'),
+      no('d', 'Add a PostToolUse hook that logs the path of every Edit and Write call to an audit file that the security team reviews each week.',
+        'Logging every write is enough to enforce the policy.',
+        'The policy is that the agent must never modify files outside the directory; a log only records the violation after it happens.',
+        'secrets.yaml is still modified; the team finds out days later.',
+        'The requirement were to detect and report out-of-scope edits rather than prevent them.'),
+    ],
+    'The rule must hold on every run, and the prompt-only version already failed twice in 300 runs.',
+    'Prompt instructions are probabilistic; a PreToolUse hook is code that runs before each matching call and can deny it. When a policy must hold every time, enforce it in the harness. Logging after the fact detects but does not prevent, and removing tools breaks the agent\'s function.',
+    ['sdk-hooks', 'sdk-permissions']),
+
+  q('harness-test-gate', 'ccdvf-1.2',
+    `A team's coding agent, built on the Agent SDK, must run the project's test suite and see it pass before reporting a task as complete. The system prompt says so clearly. Traces from 500 runs show that in about 8% of them the agent ends its last turn with text such as "Changes made; tests should pass" without having run the suite. In those runs the test command was never attempted, so permissions were not a factor.
+
+Which change makes the test run deterministic? Select ONE.`,
+    [
+      no('a', 'Add three few-shot example transcripts to the system prompt in which the agent runs the test suite before declaring that it has finished.',
+        'Showing the desired behaviour in examples will make it happen every time.',
+        'The requirement is that tests run before completion on every task; the prompt already states it and still fails 8% of the time.',
+        'Compliance may improve, but some runs will still finish without tests, now harder to spot.',
+        'The goal were to improve a soft habit rather than enforce a mandatory step.'),
+      no('b', 'Set the permission mode to bypassPermissions so that the agent is never blocked or prompted when it tries to run the test command.',
+        'The agent skips tests because permission prompts get in its way.',
+        'In the failing runs the test command was never attempted, so permissions were not a factor.',
+        'Removes a safety layer and leaves the skipped-test runs exactly as they were.',
+        'Traces showed the test command being attempted and then denied by permission checks.'),
+      ok('c', 'Have the harness run the suite in code after the agent\'s final turn, feed any failure back as a new turn, and mark done only on a pass.',
+        'The harness, not the model, decides when the task is complete, so tests always run and failures go back to the agent to fix. A Stop hook that blocks completion until a passing run exists achieves the same thing.',
+        'The agent must see the suite pass before reporting completion, yet 8% of runs end without it.'),
+      no('d', 'Lower max_turns so that the agent finishes in fewer steps and has fewer opportunities to skip required parts of the task.',
+        'Skipped steps come from the agent having too much room to wander.',
+        'The failures are runs that end early without testing, not runs that wander.',
+        'More tasks are cut off unfinished, and the test step is still left to the model.',
+        'Traces showed runaway runs that never converged and exhausted the budget.'),
+    ],
+    'The step is mandatory on every task, and the agent skips it 8% of the time even though nothing blocked it.',
+    'A required action should not depend on the model choosing to perform it. Putting the test run in the harness, or in a Stop hook that refuses completion until the suite passes, makes it deterministic and turns failures into feedback the agent can act on.',
+    ['sdk-hooks', 'sdk-overview']),
+
+  q('posttooluse-normalize-legacy', 'ccdvf-1.2',
+    `An agent calls get_shipments, an MCP tool on a legacy logistics server owned by another team. Each record has about 40 fields, and dates arrive in three formats: epoch seconds, "03/04/2025" and ISO 8601. The agent miscalculates delivery delays in about 10% of answers, always on records with non-ISO dates. The owning team cannot change the server this quarter, and the tool exposes no parameter for output format.
+
+What should the developer do? Select ONE.`,
+    [
+      ok('a', 'Add a PostToolUse hook on get_shipments that converts dates to ISO 8601 and drops unused fields before the model sees the result.',
+        'Normalising in code removes the ambiguity that causes the errors, on every call, without touching the server, and trimming fields shrinks what the model must read.',
+        'Errors occur only on non-ISO dates, the server cannot change this quarter, and the tool has no format parameter.'),
+      no('b', 'Add a table to the system prompt that explains the three date formats and how to convert each of them to ISO 8601.',
+        'With clear guidance the model will convert the formats correctly itself.',
+        'The model already mishandles these formats in 10% of answers; leaving conversion to it keeps the failure probabilistic.',
+        'Error rates may drop but not vanish, and the 40-field records keep bloating the context.',
+        'Only one rare, unusual format appeared and a short clarification fixed the misreading.'),
+      no('c', 'Ask the owning team to change the server so that it returns ISO 8601 dates, and leave the agent unchanged until they have shipped it.',
+        'The cleanest fix is always at the source.',
+        'The owning team cannot change the server this quarter.',
+        'Wrong delay calculations continue for months.',
+        'The server team could ship the change within the current sprint.'),
+      no('d', 'Add a PreToolUse hook that appends date_format="iso" to the arguments of every single get_shipments call the agent makes.',
+        'The server will honour an extra output-format argument.',
+        'The tool exposes no parameter for output format, so the server will ignore or reject the argument.',
+        'Calls fail validation or return the same mixed formats, leaving the errors in place.',
+        'The tool documented an output-format parameter that the agent was failing to set.'),
+    ],
+    'The source cannot change and has no format option, and every error comes from non-ISO dates in tool results.',
+    'PostToolUse hooks let the harness transform a tool result before the model sees it. When upstream data is inconsistent and cannot be fixed at the source, normalising it in code is deterministic, while prompt guidance leaves the conversion to chance.',
+    ['sdk-hooks', 'eng-writing-tools']),
+
+  q('sdk-subagent-tool-missing', 'ccdvf-1.2',
+    `A developer configures a coordinator agent with a security-review subagent:
+
+${F}python
+options = ClaudeAgentOptions(
+    allowed_tools=["Read", "Grep", "WebSearch"],
+    agents={
+        "security-reviewer": AgentDefinition(
+            description="Reviews diffs for injection, authz and secrets issues",
+            prompt="You are a security reviewer...",
+            tools=["Read", "Grep"],
+        )
+    },
+)
+${F}
+
+The coordinator's prompt tells it to delegate every security review to security-reviewer. Traces show it never delegates: it reviews diffs inline, and its context fills up.
+
+What is the defect? Select ONE.`,
+    [
+      no('a', 'The subagent\'s tools list must match the coordinator\'s exactly, so WebSearch has to be added to security-reviewer before it can be used.',
+        'Subagents can only be invoked when their tools mirror the parent\'s tools.',
+        'A subagent\'s tools can be narrower than the coordinator\'s; the trace shows no delegation attempt at all.',
+        'The reviewer gains web access it does not need, and delegation still never happens.',
+        'The reviewer needed to look up published CVE details while reviewing.'),
+      no('b', 'The subagent description is too brief for the model to match it to review tasks, so it needs a longer, keyword-rich description.',
+        'Delegation fails because the model cannot tell when to use the subagent.',
+        'The coordinator is explicitly told to delegate every review, yet makes no delegation call of any kind.',
+        'A better description cannot help while the coordinator has no way to invoke a subagent.',
+        'Traces showed the coordinator invoking other subagents but never this one.'),
+      no('c', 'AgentDefinition must set a model explicitly; without one, the subagent is registered but never becomes available to the coordinator.',
+        'The model field is required for a subagent to be active.',
+        'The model field is optional; when omitted the subagent uses a default rather than being disabled.',
+        'Adds configuration without addressing why no delegation call is ever made.',
+        'The team wanted the reviewer to run on a different model tier from the coordinator.'),
+      ok('d', 'allowed_tools omits the tool that invokes subagents (Task, named Agent in newer releases), so the coordinator cannot delegate; add it.',
+        'Subagents are invoked through a tool call, and the coordinator can only call tools in its allowed list. Adding that tool lets it delegate, keeping review output out of its own context.',
+        'allowed_tools lists only Read, Grep and WebSearch, and traces show no delegation attempt at all.'),
+    ],
+    'The coordinator\'s allowed_tools contains no subagent-invocation tool, and it never attempts to delegate.',
+    'In the Agent SDK a coordinator delegates by calling the subagent tool (Task, renamed Agent in newer releases), which must be in its allowed tools. Without it, defining subagents has no effect. Subagent tool lists may be narrower than the coordinator\'s, and the model field is optional.',
+    ['sdk-subagents', 'sdk-permissions']),
+
+  q('loop-group-tool-results', 'ccdvf-1.2',
+    `A developer's custom Messages API loop handles tool calls like this:
+
+${F}python
+for block in resp.content:
+    if block.type == "tool_use":
+        result = run_tool(block.name, block.input)
+        messages.append({"role": "assistant", "content": resp.content})
+        messages.append({"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": block.id, "content": result}]})
+${F}
+
+It works when Claude requests one tool. When Claude requests two tools in one turn, the next request fails with a 400 invalid_request_error saying tool_use ids were found without tool_result blocks immediately after them.
+
+What is the correct fix? Select ONE.`,
+    [
+      no('a', 'Set disable_parallel_tool_use so that Claude only ever requests one tool per turn and the existing loop keeps working.',
+        'Parallel tool requests are the bug, so preventing them is the fix.',
+        'The error is about message structure: each tool_use needs its tool_result in the next user message, which the loop breaks.',
+        'Independent lookups run one turn at a time, adding latency, while the loop stays structurally wrong.',
+        'The tools had side effects that must run strictly one after another in a known order.'),
+      ok('b', 'Append the assistant message once, run every tool_use, then append one user message with a tool_result per tool_use_id.',
+        'The API expects the assistant turn followed by a single user turn that answers every tool_use in it. Grouping the results that way satisfies the contract for one or many tool calls.',
+        'The failure appears only when two tools are requested in one turn, and the loop appends an assistant and user message per tool.'),
+      no('c', 'Catch the 400 and retry the request with exponential backoff, since the error clears once the tool results are processed.',
+        'A 400 here is transient and will succeed on retry.',
+        'invalid_request_error reflects a malformed request; the same messages will fail identically every time.',
+        'Every multi-tool turn fails repeatedly, wasting requests and time.',
+        'The error were a 429 or 529, which do indicate transient conditions.'),
+      no('d', 'Generate a fresh UUID for each tool_result\'s tool_use_id so that no two results in the conversation ever share an identifier.',
+        'The error comes from duplicate identifiers.',
+        'tool_use_id must equal the id of the tool_use block it answers; a new UUID matches nothing.',
+        'Every tool result is orphaned, so even single-tool turns start failing.',
+        'The application were creating its own records needing unique keys unrelated to the API contract.'),
+    ],
+    'It fails only when two tools are requested in one turn, and the loop appends a new assistant and user message per tool.',
+    'All tool calls in one assistant turn must be answered together: append that assistant message once, then one user message containing a tool_result for every tool_use_id. Retrying a 400 or suppressing parallel calls leaves the structural bug in place.',
+    ['api-implement-tool-use']),
+
+  q('loop-terminate-on-stop-reason', 'ccdvf-1.2',
+    `A custom agent loop on the Messages API looks like this:
+
+${F}python
+while True:
+    resp = client.messages.create(model=MODEL, max_tokens=4096,
+                                  tools=TOOLS, messages=messages)
+    if any(b.type == "text" for b in resp.content):
+        return final_text(resp)
+    messages += handle_tools(resp)
+${F}
+
+Users report that the agent often replies only "Let me check the inventory first." and never checks. Logs show those responses contain a text block and a tool_use block, with stop_reason "tool_use".
+
+Which change fixes the loop? Select ONE.`,
+    [
+      ok('a', 'Drive the loop on stop_reason: run tools and continue on "tool_use", return on "end_turn", and handle other values explicitly.',
+        'stop_reason is the API\'s signal for whether Claude is waiting on tools or finished. Looping on it continues past narration that accompanies a tool call and ends only when the model is done.',
+        'The responses that end early contain a tool_use block and have stop_reason "tool_use".'),
+      no('b', 'Tell the model in the system prompt never to write any explanatory or narrating text in the same response as a tool call.',
+        'Narration alongside a tool call is the defect.',
+        'A text block next to a tool_use block is valid output; the loop misreads it as completion.',
+        'Behaviour improves only while the model complies, and the broken termination test remains.',
+        'The loop were a third-party harness the team could not modify.'),
+      no('c', 'Return only when the assistant\'s text contains the marker "FINAL ANSWER:", and instruct the model to emit that marker when done.',
+        'An explicit text marker is a reliable completion signal.',
+        'The API already reports completion in stop_reason; parsing text duplicates it less reliably.',
+        'Runs hang or end wrongly whenever the model forgets the marker or uses it early.',
+        'The endpoint returned plain text with no structured stop signal at all.'),
+      no('d', 'Set tool_choice to {"type": "any"} so that every response includes a tool call and the loop never returns too early.',
+        'Forcing a tool call on every turn prevents premature exits.',
+        'The agent must eventually give a final answer, which requires a turn without a forced tool call.',
+        'The model can never finish, so the loop runs until some external limit stops it.',
+        'The call were a single extraction step where one specific tool call is always required.'),
+    ],
+    'The early-ending responses have stop_reason "tool_use" but the loop returns on any text block.',
+    'An agent loop should continue while stop_reason is "tool_use" and stop on "end_turn", with explicit handling for values such as "max_tokens". Text and tool_use often appear together, so checking for text, or parsing it for markers, misjudges completion.',
+    ['api-stop-reasons', 'api-implement-tool-use']),
+
+  q('sdk-subagent-tools-inherit', 'ccdvf-1.2',
+    `A team defines a documentation subagent in its Agent SDK application:
+
+${F}python
+"docs-writer": AgentDefinition(
+    description="Writes and updates Markdown docs under docs/",
+    prompt="You document code. Read the source, then update docs/ only.",
+)
+${F}
+
+The coordinator's allowed tools include Read, Grep, Glob, Write, Edit and Bash. During a review, the team found that docs-writer had run git push through Bash in one session. The subagent only ever needs to read source and write Markdown.
+
+What is the most direct correction? Select ONE.`,
+    [
+      no('a', 'Add "Never run git commands or use Bash" to the subagent\'s prompt so that it clearly understands the limits of its documentation role.',
+        'Stating the limit in the prompt reliably prevents the action.',
+        'The definition has no tools field, so the subagent has Bash available; a prompt line leaves it there.',
+        'The subagent still holds Bash and can push again whenever it judges it helpful.',
+        'Tool restriction were impossible and the prompt were the only control available.'),
+      no('b', 'Remove Bash from the coordinator\'s allowed tools so that no agent anywhere in the application can run shell commands at all.',
+        'The coordinator\'s list is the only place to restrict tools.',
+        'The coordinator may legitimately need Bash; the problem is the subagent\'s access, not the coordinator\'s.',
+        'Breaks coordinator tasks that rely on Bash while fixing the subagent only incidentally.',
+        'No part of the application needed shell access.'),
+      ok('c', 'Give the definition a tools list of only Read, Grep, Glob and Write; omitting tools gives the subagent every available tool.',
+        'Without a tools field the subagent inherits the available tools, Bash included. Listing only what the role needs is least privilege enforced by configuration rather than by the prompt.',
+        'The definition has no tools field, the coordinator has Bash, and the subagent only reads source and writes Markdown.'),
+      no('d', 'Set the subagent to a smaller model tier so that it is less inclined to take actions beyond its narrow documentation role.',
+        'Smaller models take less initiative and therefore stay within scope.',
+        'Model tier does not restrict which tools an agent can call; Bash stays available.',
+        'Documentation quality may drop and the subagent can still run git push.',
+        'Cost were the concern and the tool list were already restricted.'),
+    ],
+    'The AgentDefinition has no tools field, so the subagent inherits Bash from the available tools.',
+    'If a subagent definition omits its tools list, it inherits the tools available to it. Restricting tools in the definition is the direct, deterministic fix; prompt rules and model choice do not remove a capability. Add a PreToolUse hook if Write also needs to be limited to docs/.',
+    ['sdk-subagents', 'sdk-permissions']),
+
+  q('sdk-fork-session-explore', 'ccdvf-1.2',
+    `A developer's Agent SDK app has a long session (ID in session_id) in which the agent has diagnosed a flaky integration test. The developer now wants the agent to try two different fixes, a retry wrapper and a mock of the external service, and compare the outcomes. Both attempts must start from the diagnosed state, and the original session must stay unchanged so that it can be resumed later for a third idea.
+
+How should the developer start the two attempts? Select ONE.`,
+    [
+      no('a', 'Resume session_id for the first fix, then resume the same session_id again for the second fix once the first has finished.',
+        'Resuming a session always starts from the same saved state.',
+        'Resuming continues the original session, so the second attempt would include the first attempt\'s changes and history.',
+        'The attempts contaminate each other and the original diagnosed state is lost.',
+        'The developer wanted the second fix to build on the first rather than start fresh.'),
+      no('b', 'Start two brand-new sessions and paste a short written summary of the diagnosis into each new session\'s first prompt.',
+        'A summary carries everything important from the diagnosis.',
+        'Both attempts must start from the diagnosed state; a summary drops details the agent established.',
+        'Each attempt redoes or misremembers parts of the diagnosis, making the comparison unfair.',
+        'The diagnosis were short and fully captured in a few lines of notes.'),
+      no('c', 'Run both fixes in one continued turn of session_id, asking the agent to try one fix, undo it, then try the other.',
+        'A single session can safely hold two independent experiments in sequence.',
+        'The original session must stay unchanged for a third idea later.',
+        'The session accumulates both experiments, and the undo depends on the model reverting perfectly.',
+        'Only one attempt were needed and the original session no longer mattered.'),
+      ok('d', 'Resume session_id with forking enabled (fork_session) for each attempt, so each branch starts from the diagnosed state.',
+        'Forking creates a new session that starts with the original\'s history but writes to its own branch, so the two attempts are independent and the original stays available for later.',
+        'Both attempts must start from the diagnosed state and the original session must remain unchanged.'),
+    ],
+    'Both attempts must start from the same diagnosed state while the original session stays unchanged.',
+    'Agent SDK sessions can be resumed by ID to continue them, or forked to branch a new session from the same history without mutating the original. Branching experiments that must not affect each other, or the source session, call for forking.',
+    ['sdk-sessions']),
+
+  q('compliance-notify-deterministic', 'ccdvf-1.2',
+    `A support agent issues refunds through issue_refund, a custom tool the team implements. Policy requires that every refund over $500 post a notification, with the refund ID, to the compliance channel. Today the system prompt asks the agent to call notify_compliance after any large refund, but an audit found 6% of qualifying refunds had no notification. The team wants the notification to happen every time, without depending on the model.
+
+Which TWO changes achieve this? Select TWO.`,
+    [
+      no('a', 'Add a few-shot example in which the agent issues a $900 refund and then immediately calls notify_compliance with its refund ID.',
+        'Examples of the desired sequence make the model follow it every time.',
+        'The notification must happen every time without depending on the model; examples still rely on it.',
+        'Some qualifying refunds would still go unreported.',
+        'Occasional misses were acceptable and the goal were simply to improve the rate.'),
+      ok('b', 'Inside issue_refund\'s implementation, post the compliance notification after any successful refund over $500, before returning the result.',
+        'The notification becomes part of the refund operation itself, so it happens whenever a qualifying refund succeeds, regardless of what the model does next.',
+        'issue_refund is a custom tool the team implements, and the notification must not depend on the model.'),
+      no('c', 'Move notify_compliance to the first position in the tools array so the model notices it before any of the other tools.',
+        'Tool order strongly controls whether the model remembers to call a tool.',
+        'The requirement is that the notification never depends on the model\'s choice.',
+        'Little or no change in the 6% miss rate.',
+        'The tool were being ignored because it was buried among dozens of similar tools.'),
+      no('d', 'Set tool_choice to {"type": "tool", "name": "notify_compliance"} on every request so the model always sends the notification.',
+        'Forcing the tool guarantees the notification happens.',
+        'Forcing it on every request fires it when no refund has happened, and prevents the agent from calling issue_refund at all.',
+        'The agent cannot refund or reply normally, and compliance receives spurious notifications.',
+        'The request were a single dedicated step whose only job is to send the notification.'),
+      ok('e', 'Register a PostToolUse hook on issue_refund that reads the amount and refund ID and posts the notification whenever the amount exceeds $500.',
+        'The hook runs in the harness after every issue_refund call, so qualifying refunds always trigger the notification without relying on the model.',
+        'Every refund over $500 must notify compliance, and the team wants this to happen without depending on the model.'),
+    ],
+    'The notification must happen every time without depending on the model, and the refund tool is the team\'s own code.',
+    'A required side effect of a tool call belongs in code: either inside the tool implementation or in a PostToolUse hook that fires on that tool. Prompts, examples and tool ordering only raise the probability, and forcing a tool on every request breaks the agent.',
+    ['sdk-hooks', 'eng-writing-tools']),
+];

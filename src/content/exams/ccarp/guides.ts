@@ -361,5 +361,383 @@ Contrast: the same team at an EU bank with a binding in-region obligation would 
       },
     ],
   },
+  // ───────────────────────────── Domain 2 ─────────────────────────────
+  {
+    id: 'ccarp-d2',
+    exam: 'ccar-p',
+    domain: 2,
+    title: 'Claude Models, Prompting, and Context Engineering',
+    intro: `Domain 2 (13% of scored items) is about getting the right behaviour at the right price: choosing the model tier that meets every binding constraint, fixing underspecified system prompts, matching prompting techniques to observed failures, and engineering context so that tokens, cache hits and reasoning effort are spent where they change the outcome.
+
+Most items give you numbers: latency budgets, call volumes, token counts per context component, cache hit rates, session lengths. Do the arithmetic. The right answer is usually the one that relieves the actual constraint with the least collateral cost, and the distractors are good techniques applied to the wrong failure.`,
+    sources: ['guide-ccarp', 'api-models', 'pe-system-prompts', 'pe-multishot', 'api-extended-thinking', 'api-structured-outputs', 'api-prompt-caching', 'api-context-windows', 'eng-context', 'cc-skills'],
+    notes: [
+      { date: NOTE_DATE, text: 'Prompt-caching details are version-sensitive: the number of cache breakpoints per request (four at the time of writing), default and extended cache lifetimes (about 5 minutes refreshed on each hit, with a longer 1-hour option), minimum cacheable prefix lengths per model, and the price multipliers for cache writes and reads. Confirm against current Anthropic pricing and prompt-caching documentation.' },
+      { date: NOTE_DATE, text: 'Reasoning controls (thinking budgets, the effort parameter and its levels) and context-lifecycle features (context editing, the memory tool, server-side and SDK compaction) have changed across model generations and some were released as betas. Specific model names, tiers available per surface and prices are deliberately not used as answer keys here; verify them against the current models overview.' },
+    ],
+    objectives: [
+      {
+        id: 'ccarp-2.1',
+        explanation: `Model tier selection is a constraint-satisfaction problem. The scenario gives you a workload profile (task type, volume, input and output sizes, interactivity) and binding constraints on **latency**, **cost** and **quality**. The correct tier is the one that satisfies *all* of them; every other tier fails at least one, and you should be able to say which.
+
+Think of the Claude family in three broad tiers. The **smallest, fastest tier** (Haiku-class) has the lowest cost and latency and suits high-volume classification, routing, extraction from clean inputs and lightweight subagent work. The **middle tier** (Sonnet-class) balances capability, speed and cost and handles most production agents, coding and analysis. The **largest tier** (Opus-class) offers the most capability for complex reasoning, long-horizon agentic work and the hardest coding or analysis, at higher cost and usually lower throughput.
+
+Work through the constraints in order:
+
+1. **Quality floor.** Measured on your own evaluation set, not on benchmarks. Discard tiers that do not reach the floor on the representative distribution, including the hard segments.
+2. **Latency.** Separate time to first token from total generation time. Output length usually dominates total latency, so a smaller tier generating 600 tokens may beat a larger tier only if the larger one cannot meet the budget; streaming helps perceived latency but not a hard end-to-end deadline for machine consumers.
+3. **Cost.** Multiply per-call tokens by volume. Include caching and batch discounts where the workload qualifies.
+
+When no single tier satisfies everything, the answer is often a **composition**: route easy cases to a small tier and escalate hard ones to a larger tier, or use a larger model for planning and a smaller one for repetitive subtasks. Routing must itself be measured: a router that misroutes hard cases to the small tier breaks the quality floor in exactly the segment that matters.
+
+Also distinguish tier from reasoning settings. Turning on extended thinking or higher effort raises quality and latency within a tier; it is not the same decision as changing tier, and sometimes a mid tier with more reasoning meets the floor more cheaply than the largest tier without it.`,
+        example: `**Workload: real-time fraud-explanation notes for card disputes.**
+
+\`\`\`text
+Volume: 400k disputes/month, 1 call each
+Input: ~3,500 tokens (transaction history, rules hit)   Output: ~250 tokens
+Latency: p95 < 2.5 s end to end (note shown to agent while customer waits)
+Quality floor: >= 95% of notes judged factually correct on the 600-case eval
+Budget: fixed monthly ceiling set by finance
+
+Eval results (same prompt):
+  small tier   91.8% correct   p95 0.9 s   within budget
+  mid tier     96.4% correct   p95 2.1 s   within budget
+  large tier   97.1% correct   p95 3.6 s   over budget
+\`\`\`
+
+The small tier fails the quality floor (and fails hardest on multi-merchant disputes). The large tier fails both latency and budget. The **mid tier** is the only option meeting all three. A follow-up experiment routing single-merchant disputes (62% of volume) to the small tier is worth running, but only if the routed segment alone clears 95%.`,
+        mistake: `**Mistake:** picking the most capable tier "to be safe", or the cheapest tier because volume is high, without checking every binding constraint.
+
+**Why it is tempting:** quality and cost each have a vocal stakeholder, and it is easy to optimise the one in front of you.
+
+**How to recognise it:** the justification mentions only one constraint, or cites a public benchmark instead of the team's own evaluation; nobody explains why the rejected tiers fail.
+
+**Fix:** list the binding constraints, test each tier against all of them on representative data, and state for each rejected tier exactly which constraint it breaks. Consider routing or composition when no single tier fits.`,
+        keyPoints: [
+          'The right tier satisfies every binding constraint; be able to say which constraint each rejected tier breaks.',
+          'Measure the quality floor on your own representative evaluation set, including hard segments.',
+          'Output length drives total latency; streaming improves perceived latency only.',
+          'Routing between tiers can meet constraints no single tier meets, but the router must be evaluated too.',
+        ],
+        check: {
+          id: 'ccarp-2.1-check',
+          stem: 'A nightly job classifies 2 million support tickets into 30 categories. The small tier scores 97% (floor 95%), the mid tier 98%. There is no latency requirement and cost is the main concern. What should the architect choose?',
+          options: [
+            { id: 'a', text: 'The mid tier, because the extra point of accuracy is worth it at two million tickets a night.' },
+            { id: 'b', text: 'The largest tier with batching, so the overnight job gets the highest quality at a discount.' },
+            { id: 'c', text: 'The small tier, run through batch processing.' },
+            { id: 'd', text: 'The small tier with extended thinking enabled, to push accuracy closer to the mid tier.' },
+          ],
+          correct: 'c',
+          why: 'The small tier clears the stated floor, cost is the main concern, and with no latency requirement batch processing cuts cost further. The mid tier is tempting for its extra point, but the floor is already met; adding thinking adds output tokens and cost for no required gain.',
+        },
+        related: { architectLessons: ['4.5'], devLessons: ['dev-model-selection', 'dev-cost', 'dev-evals'] },
+      },
+      {
+        id: 'ccarp-2.2',
+        explanation: `When outputs are degraded or inconsistent, the first suspect is an **underspecified system prompt**: the model is filling gaps with reasonable but varying guesses. Diagnosis means finding which gap produces the observed symptom.
+
+Common gaps and their symptoms:
+
+- **Scope.** The prompt does not say what is in and out of bounds, so the assistant answers off-topic questions or refuses legitimate ones.
+- **Audience and purpose.** Without knowing who reads the output and why, tone and depth swing between responses.
+- **Format.** No stated structure or length, so some answers are bullet lists, some essays, and downstream parsing breaks.
+- **Decision criteria.** "Flag risky clauses" without saying what counts as risky produces inconsistent flagging and false positives.
+- **Edge-case behaviour.** No instruction for missing information, conflicting sources or requests outside policy, so the model invents, guesses or refuses unpredictably.
+- **Priorities.** When two instructions conflict (be brief / be complete), the prompt does not say which wins.
+
+The right revision **constrains exactly what is varying and nothing else**. Good revisions state criteria and the reason behind them (models generalise better from *why* than from bare rules), give a format specification or schema where the output is parsed, define the fallback for unknowns, and optionally add a few targeted examples for borderline cases.
+
+Over-constraining is the opposite failure, and the exam tests it. Rigid templates applied to every response, long lists of prohibitions, and absolute language in capitals tend to suppress legitimate variation (a complex question deserving a longer answer, a user writing in another language), cause over-refusal, or make the model follow the letter of a rule in cases it was not written for. Prefer stating the goal and the boundary; let the model adapt inside it.
+
+Always verify a revision against a fixed set of cases, including the ones that failed and ones that were working, because a fix for one symptom can regress another.`,
+        example: `**Before (procurement assistant), with observed problems.**
+
+\`\`\`text
+You are a helpful procurement assistant. Answer questions about suppliers
+and purchasing. Be concise.
+\`\`\`
+
+Logs show: some answers quote prices from memory instead of the catalogue tool; some are one line, others two pages; questions about employee travel bookings get answered although travel is owned by another team; "best supplier" questions get different winners on reruns.
+
+**After.**
+
+\`\`\`text
+You help employees of Northwind's operations team with supplier selection
+and purchase requests. Travel bookings are out of scope: say so and point
+to the travel portal.
+Use only prices and terms returned by the catalogue tool; if the tool has no
+entry, say the price is unavailable rather than estimating.
+When comparing suppliers, rank by: (1) contract status, (2) total landed
+cost, (3) delivery lead time. State which factor decided the ranking.
+Default to a short answer (under 150 words) with a one-line recommendation
+first; give a longer breakdown only when the user asks for a comparison.
+\`\`\`
+
+Each added line addresses one observed symptom (source of truth, scope, criteria, format) while leaving room for longer comparisons when asked.`,
+        mistake: `**Mistake:** responding to inconsistency by piling on absolute rules ("ALWAYS answer in exactly three bullets", "NEVER discuss anything except X").
+
+**Why it is tempting:** strict rules feel controllable, and the next few test outputs do look uniform.
+
+**How to recognise it:** the revision adds constraints unrelated to the observed failures, legitimate requests start getting refused or truncated, and new edge cases appear that the rules did not anticipate.
+
+**Fix:** map each symptom to the missing specification (scope, format, criteria, fallback, priority), add the minimum instruction with its reason, and rerun both previously failing and previously passing cases.`,
+        keyPoints: [
+          'Inconsistent output usually means a gap: scope, audience, format, decision criteria, edge-case behaviour or priority.',
+          'Map each symptom to the specific gap, and revise only what is varying.',
+          'Explain the reason behind constraints; models generalise better from purpose than from bare rules.',
+          'Over-constraining suppresses legitimate variation and causes over-refusal; regression-test every revision.',
+        ],
+        check: {
+          id: 'ccarp-2.2-check',
+          stem: 'A contract-review prompt says "Flag risky clauses." Reviewers report that indemnity caps are flagged in some runs and not others, and that many harmless clauses are flagged. Which revision addresses the cause?',
+          options: [
+            { id: 'a', text: 'Define what makes a clause risky, with the reason.' },
+            { id: 'b', text: 'Add "Be conservative and only flag clauses you are highly confident about" to the end of the prompt.' },
+            { id: 'c', text: 'Require every response to use one fixed template listing all twenty clause types in a set order.' },
+            { id: 'd', text: 'Raise the sampling temperature range so the reviewers can see more alternative flaggings per run.' },
+          ],
+          correct: 'a',
+          why: 'Both the inconsistency and the false positives come from missing decision criteria; explicit criteria with their reasons fix both. "Be conservative" is tempting but leaves the criteria undefined; a rigid template over-constrains format without defining risk.',
+        },
+        related: { architectLessons: ['4.1', '4.2'], devLessons: ['dev-prompts-thinking'] },
+      },
+      {
+        id: 'ccarp-2.3',
+        explanation: `Each prompting technique fixes a particular kind of failure, and each has a token cost. The exam asks you to match technique to the observed failure for a task of stated complexity *without paying for techniques that do not help*.
+
+**Zero-shot** (clear instructions, no examples) is the default. If outputs fail because instructions are vague, fix the instructions before adding anything else.
+
+**Few-shot** (two to four well-chosen examples) fixes inconsistent *format* and inconsistent *judgement on borderline cases*. Examples work best when they are diverse, cover the ambiguous cases, and show the reasoning for the choice. They cost input tokens on every call, although a stable example block can be cached. They do not teach new knowledge, and too-similar examples cause the model to copy surface features.
+
+**Prompted reasoning** (asking the model to think step by step, often in tags, before answering) improves multi-step tasks on any model and leaves the reasoning visible for audit or parsing. It costs output tokens and you shape how the reasoning is laid out.
+
+**Native thinking** (extended thinking or an effort setting on models that support it) lets the model reason before answering with a budget you control. It generally helps more on genuinely complex problems (multi-step analysis, maths, planning, difficult code) than prescribing steps, and you do not need to write the steps yourself. Thinking tokens are billed as output and add latency, so it is waste on simple classification or extraction.
+
+**Structured output** (a tool input schema or structured-output mode) guarantees parseable, schema-conformant output. It fixes syntax and shape failures, not semantic errors: wrong values in the right fields still need validation.
+
+Match the pattern: malformed or inconsistent JSON → structured output; borderline labels flip between runs → few-shot with the borderline cases; errors in multi-step calculation or planning → native thinking (or prompted reasoning if you need the trace in a set format); misunderstanding the task → better zero-shot instructions. Combining techniques is fine when the failures combine, but each addition should be justified by an observed failure.`,
+        example: `**Three failures from one claims-processing pipeline.**
+
+\`\`\`text
+1. Extraction step: 3% of outputs fail JSON.parse; some have
+   "amount": "about 1200".
+2. Triage step: "water damage from neighbour's flat" is labelled
+   'third-party' in 6 of 10 reruns and 'property' in 4.
+3. Settlement-estimate step: arithmetic across deductibles, sub-limits and
+   co-insurance is wrong in 18% of complex multi-coverage claims; simple
+   claims are fine.
+\`\`\`
+
+- Failure 1 is a format failure: enforce a schema (numeric \`amount\`, nullable when absent). Thinking would add cost and not fix parsing.
+- Failure 2 is borderline judgement: add three examples covering neighbour, contractor and tenant damage, each with the deciding reason.
+- Failure 3 is multi-step reasoning on complex cases: enable native thinking for the estimate step only, ideally only for claims with more than one coverage, and leave simple claims on the cheaper path.`,
+        mistake: `**Mistake:** turning on extended thinking (or adding long chain-of-thought instructions) for every step after any quality complaint.
+
+**Why it is tempting:** reasoning visibly improves hard tasks, so it feels like a universal quality lever.
+
+**How to recognise it:** thinking is enabled on classification or extraction steps whose failures are about format or borderline labels; latency and output-token spend jump while the error pattern stays the same.
+
+**Fix:** classify the failure first (instruction, format, borderline judgement, multi-step reasoning), apply the matching technique to the failing step only, and measure cost and quality before and after.`,
+        keyPoints: [
+          'Diagnose the failure pattern first; each technique fixes a specific kind of failure.',
+          'Few-shot fixes format and borderline-judgement inconsistency; it does not add knowledge.',
+          'Native thinking helps genuinely complex reasoning but costs output tokens and latency; skip it for simple tasks.',
+          'Structured output fixes syntax and shape, not semantic correctness.',
+        ],
+        check: {
+          id: 'ccarp-2.3-check',
+          stem: 'A routing step labels emails into five queues. Labels are valid and well formed, but messages mentioning both billing and outages flip between two queues across reruns. What is the most cost-effective fix?',
+          options: [
+            { id: 'a', text: 'Enable extended thinking with a large budget so the model reasons through each email before labelling.' },
+            { id: 'b', text: 'Switch to structured output with an enum of the five queue names so the labels stay valid.' },
+            { id: 'c', text: 'Move the routing step to the largest model tier so that difficult mixed emails are handled better.' },
+            { id: 'd', text: 'Add few-shot examples of mixed cases, each showing which queue wins and why.' },
+          ],
+          correct: 'd',
+          why: 'The failure is inconsistent judgement on a specific borderline case, which targeted examples with reasons fix at small, cacheable cost. Structured output is tempting but the labels are already valid; thinking or a larger tier adds cost without defining which queue should win.',
+        },
+        related: { architectLessons: ['4.2', '4.3', '4.4'], devLessons: ['dev-prompts-thinking'] },
+      },
+      {
+        id: 'ccarp-2.4',
+        explanation: `Token economics starts with an inventory. For one representative call, break the context into components: system prompt, tool definitions, retrieved documents, conversation history, tool results, and the user's new input. Then multiply by call volume and apply caching to see what each component really costs. Only then decide what to cut.
+
+Ask three questions of each component:
+
+1. **Is it used?** Tool definitions for tools the agent never calls in this flow, retrieved chunks the answer never cites, and full conversation history for a task that only needs the last turn are common waste.
+2. **Is it in the right form?** Raw API responses with dozens of irrelevant fields, full HTML pages and verbose logs can often be trimmed to the fields the task needs before they enter context (in tool code or a post-tool hook) with no loss of task-relevant information.
+3. **Is it cached?** Cache reads cost a small fraction of normal input tokens and cache writes cost somewhat more. A large *stable* prefix that is cached can be cheaper per call than a much smaller dynamic section that is not. So reductions should target **uncached** tokens first, and changes that break the cache (a timestamp or user name at the top of the system prompt, reordered tool definitions) can increase cost even if they reduce token count.
+
+Volume changes the answer. A 4,000-token reduction in a component sent on every one of 2 million monthly calls matters far more than an 8,000-token reduction in a component sent on 5,000 calls. And caching only helps when calls sharing a prefix arrive within the cache lifetime; low-frequency calls may never hit.
+
+The constraint is **no loss of task-relevant information**. Summarising history can drop exact figures, identifiers and commitments; truncating retrieved documents can remove the clause that answers the question. Prefer removing unused components and trimming irrelevant fields over lossy compression of relevant content, and keep critical facts (case IDs, amounts, dates) in a structured block that is never summarised.`,
+        example: `**Telemetry for an account-servicing agent (1.2M calls/month).**
+
+\`\`\`text
+Component                  Tokens/call  Cached?        Notes
+System prompt              2,800        yes (hit 96%)
+Tool definitions (41)      9,600        yes (hit 96%)  this flow uses 6 tools
+Customer profile JSON      3,900        no             UI uses 9 of 120 fields
+Conversation history       2,100        no             median 4 turns
+Retrieved policy chunks    4,500        no             answer cites 1-2 of 8 chunks
+User message                 120        no
+\`\`\`
+
+Uncached input is 10,620 tokens per call; cached input is 12,400 but costs a fraction as much. Highest-value cuts, in order: trim the customer profile to the fields the flow uses (about 3,500 uncached tokens saved per call), retrieve fewer and better-ranked chunks (about 2,500 saved), then scope tool definitions to the six used tools, which shrinks the cached prefix and the cache-write cost. Cutting the 2,800-token system prompt saves little because it is already cached at 96%.`,
+        mistake: `**Mistake:** shortening the most visible, largest block (usually the system prompt or tool list) without checking whether it is cached, or summarising history to save tokens.
+
+**Why it is tempting:** the big block is easy to see and easy to cut.
+
+**How to recognise it:** the proposal cites raw token counts but no cache hit rate or per-component volume; or it compresses content the answers depend on, and accuracy drops.
+
+**Fix:** inventory components with cache status and volume, remove unused or irrelevant content first (especially uncached), protect exact facts in a structured block, and verify quality on an eval set after the change.`,
+        keyPoints: [
+          'Inventory context per component, then multiply by call volume and apply cache status.',
+          'Target uncached tokens and unused components first; cached prefixes cost a fraction of normal input.',
+          'Trim tool results and records to the fields the task uses before they reach the model.',
+          'Never trade away task-relevant facts; keep exact identifiers and figures in an unsummarised block.',
+        ],
+        check: {
+          id: 'ccarp-2.4-check',
+          stem: 'An agent’s 6,000-token system prompt has a 97% cache hit rate. Each call also includes a 5,000-token uncached order record, of which the task uses about 400 tokens of fields. Where should token reduction start?',
+          options: [
+            { id: 'a', text: 'Rewrite the system prompt to half its length, since it is the largest block in the context window.' },
+            { id: 'b', text: 'Trim the order record to the fields the task uses.' },
+            { id: 'c', text: 'Summarise the order record with a smaller model before every call to keep its key facts.' },
+            { id: 'd', text: 'Turn off prompt caching, because a 97% hit rate suggests the cached prompt is rarely changing.' },
+          ],
+          correct: 'b',
+          why: 'The uncached order record is paid in full on every call and is mostly irrelevant, so trimming fields saves the most with no information loss. Halving the cached prompt is tempting because it is the largest block, but cached tokens are cheap; summarising risks losing exact values.',
+        },
+        related: { architectLessons: ['5.1', '4.5'], devLessons: ['dev-tokens-context', 'dev-cost'] },
+      },
+      {
+        id: 'ccarp-2.5',
+        explanation: `Prompt caching reuses the processed form of a request **prefix**. The prefix is evaluated in a fixed order: tool definitions, then the system prompt, then messages. A cache breakpoint marks the end of a segment to cache; a later request hits the cache only if everything up to that breakpoint is byte-for-byte identical. Any change invalidates the cache for that point and everything after it.
+
+That gives the design rule: **stable content first, dynamic content last**, with breakpoints at the end of each stable layer.
+
+A typical layering, from most to least stable:
+
+1. Tool definitions (change only on deploy).
+2. Core system instructions and policy (change on prompt releases).
+3. Large shared reference material: product catalogue, style guide, long documents being questioned repeatedly.
+4. Per-tenant or per-user context (stable for a session).
+5. Conversation history (grows each turn; a breakpoint near the end lets each turn reuse the previous turns).
+6. The new user input (never cached).
+
+You get a limited number of explicit breakpoints per request, so place them where segments with different change rates meet. Cache entries expire after a short lifetime that is refreshed on each hit, with a longer lifetime available at a higher write cost; choose the longer one when calls sharing a prefix are spaced further apart than the default lifetime. Very short prefixes below the model's minimum cacheable length are not cached at all.
+
+Common cache-breakers are subtle: a timestamp or request ID in the system prompt, tool definitions serialised in a non-deterministic order, per-user details placed above shared content, or a "current date" line at the top.
+
+**Modular and Skill-based packaging** supports this. Instead of one monolithic prompt containing every procedure, keep a small, stable core plus modules loaded only when needed. Skills do this natively: only each Skill's short name and description sit in the stable prefix, and the body is read into context when the task calls for it. The prefix stays small and identical across calls, so it caches well, while task-specific material is appended later where it does not disturb the cache.`,
+        example: `**Repeated pattern: contract Q&A, 40 analysts each asking ~25 questions per contract within an hour.**
+
+\`\`\`json
+{
+  "tools": [ ...6 tool definitions, sorted by name... ],
+  "system": [
+    { "type": "text", "text": "<core instructions and citation rules>" },
+    { "type": "text", "text": "<firm's clause playbook, 18k tokens>",
+      "cache_control": { "type": "ephemeral" } },
+    { "type": "text", "text": "<the contract under review, 60k tokens>",
+      "cache_control": { "type": "ephemeral" } }
+  ],
+  "messages": [
+    ...earlier Q&A turns, last one marked with cache_control...,
+    { "role": "user", "content": "Does clause 14.2 survive termination?" }
+  ]
+}
+\`\`\`
+
+The playbook breakpoint is shared by every contract; the contract breakpoint is shared by all questions about that contract. The previous version put "Analyst: {name}, Time: {now}" at the top of the system prompt, which made every request unique and kept the hit rate near zero. Moving those details into the user turn fixed it.`,
+        mistake: `**Mistake:** placing dynamic details (date, user name, request ID, retrieved snippets) at the top of the system prompt, or assuming caching works automatically on any repeated content regardless of position.
+
+**Why it is tempting:** "context first, then instructions" reads naturally, and personalisation feels like system-level information.
+
+**How to recognise it:** telemetry shows high cache-write volume with a low read rate, even though most of the prompt is the same across calls.
+
+**Fix:** reorder so stable layers come first, put breakpoints at the boundaries between change rates, move per-request data after the cached prefix, make serialisation deterministic, and package optional procedures as modules or Skills loaded on demand.`,
+        keyPoints: [
+          'The cache matches an exact prefix in the order tools → system → messages; any change invalidates everything after it.',
+          'Order content from most stable to least stable, with breakpoints where change rates differ.',
+          'Pick cache lifetime to match how far apart calls sharing a prefix arrive.',
+          'Skills and modular prompts keep the stable prefix small and identical, loading specific material later.',
+        ],
+        check: {
+          id: 'ccarp-2.5-check',
+          stem: 'A team’s cache hit rate is 4% even though 90% of each prompt is identical across calls. The system prompt begins with "Request ID: {uuid}. Today is {date}." What is the fix?',
+          options: [
+            { id: 'a', text: 'Add more cache breakpoints throughout the system prompt so smaller pieces can be cached.' },
+            { id: 'b', text: 'Switch to the longer cache lifetime so that entries survive longer between the calls.' },
+            { id: 'c', text: 'Move the request ID and date after the stable content.' },
+            { id: 'd', text: 'Shorten the identical portion so that it falls below the minimum length that gets cached.' },
+          ],
+          correct: 'c',
+          why: 'The per-request values at the very start make every prefix unique, so nothing after them can match. More breakpoints are tempting, but every breakpoint sits after the unique ID and still misses; a longer lifetime does not help when prefixes never match.',
+        },
+        related: { architectLessons: ['4.5', '3.2'], devLessons: ['dev-cost', 'dev-tokens-context'] },
+      },
+      {
+        id: 'ccarp-2.6',
+        explanation: `Long-running agents (hours of tool use, hundreds of turns) face two problems at once: how much reasoning to spend at each step, and how to keep the context useful as it fills up.
+
+**Reasoning effort.** Higher effort or larger thinking budgets improve hard steps (planning, diagnosing a failure, designing a change) but cost latency and output tokens on every call. In a long loop most turns are routine (read a file, run a test, apply an edit). Allocate effort to the steps that need it: higher for planning and recovery from errors, lower for routine tool calls, or a smaller model for repetitive subtasks. Where a latency requirement applies per interaction, effort has to fit inside it.
+
+**Context lifecycle.** Three strategies, which can be combined:
+
+- **Context editing** automatically clears stale content, typically old tool results (and possibly old thinking blocks), once the context passes a threshold, while keeping a marker that something was removed. It suits tool-heavy loops where old results (a file read twenty steps ago, a search listing) are no longer needed in full. It keeps the conversation intact without summarisation.
+- **The memory tool** gives the agent a persistent store outside the context window (a file directory your application controls) that it can write to and read back. It suits facts that must outlive the context: progress through a long plan, decisions made, learned preferences, findings across sessions. Information there survives clearing, compaction and new sessions.
+- **Compaction** summarises the conversation when it nears the limit and continues from the summary. It suits long continuous sessions where history matters in gist, but summaries can lose exact values, so anything precise must be held elsewhere (memory or a structured state file).
+
+Choose from the scenario: stale tool output dominating the window → context editing; work spanning sessions or context resets → memory; one long dialogue whose gist matters → compaction, with exact facts pinned outside the summary. Accuracy requirements push you to keep critical state in memory rather than trusting summaries; latency requirements push you to avoid large reasoning budgets on routine turns.`,
+        example: `**Workload: 8-hour dependency-upgrade agent across 140 services. Requirement: no service skipped or upgraded twice; each step must respond within 60 s.**
+
+\`\`\`text
+Turn profile (pilot run):
+  planning turns            ~3%   long reasoning helps (ordering by dependency)
+  build/test tool calls    ~80%   outputs 2k-15k tokens each, stale after next step
+  failure diagnosis turns  ~17%   reasoning helps
+Pilot failure: context filled at service 37; after automatic summarisation the
+  agent re-upgraded service 12 (exact list of completed services was lost).
+\`\`\`
+
+Revised configuration:
+
+- Effort: high for planning and failure-diagnosis turns, low for routine build/test turns, which keeps routine steps well within the 60 s limit.
+- Context editing: clear old build and test outputs beyond the most recent few.
+- Memory tool: a \`progress.json\` listing completed, failed and pending services, read at the start of each step and after any context reset.
+- Compaction remains as a backstop, but correctness no longer depends on the summary.`,
+        mistake: `**Mistake:** relying on compaction alone for a long task whose correctness depends on exact state, or running maximum reasoning effort on every turn "for accuracy".
+
+**Why it is tempting:** compaction is automatic and keeps the session going; high effort sounds safe.
+
+**How to recognise it:** after a summary the agent repeats or skips work, or cites a wrong ID; per-turn latency is high on routine steps that did not need deep reasoning.
+
+**Fix:** store exact progress and decisions in memory (outside the context), clear stale tool results with context editing, reserve compaction as a backstop, and vary effort by step type.`,
+        keyPoints: [
+          'Allocate higher reasoning effort to planning and recovery steps, lower to routine tool turns.',
+          'Context editing clears stale tool results without summarising the conversation.',
+          'The memory tool keeps state outside the context window, surviving resets and sessions.',
+          'Compaction preserves gist, not exact values; pin precise state elsewhere when accuracy depends on it.',
+        ],
+        check: {
+          id: 'ccarp-2.6-check',
+          stem: 'A research agent runs across several days of separate sessions. Each new session must know which sources were already reviewed and the conclusions reached. Which context strategy fits best?',
+          options: [
+            { id: 'a', text: 'Compaction, so each session’s history is summarised before it reaches the context limit.' },
+            { id: 'b', text: 'Context editing, so that old tool results are cleared automatically as each session grows.' },
+            { id: 'c', text: 'A larger context window, so all earlier sessions’ transcripts can be loaded at the start.' },
+            { id: 'd', text: 'The memory tool for reviewed sources and conclusions.' },
+          ],
+          correct: 'd',
+          why: 'State that must persist across separate sessions belongs in memory outside the context window. Compaction is tempting but summarises within a session and loses exact lists; context editing removes content rather than preserving it, and reloading whole transcripts wastes tokens.',
+        },
+        related: { architectLessons: ['5.1', '5.4', '1.7'], devLessons: ['dev-tokens-context', 'dev-prompts-thinking'] },
+      },
+    ],
+  },
   // @@NEXT_DOMAIN@@
 ];

@@ -437,5 +437,435 @@ The tool_use_id defect is then fixed where messages are built: the results must 
       },
     ],
   },
+  // ---------------------------------------------------------------- Domain 3
+  {
+    id: 'ccdvf-d3',
+    exam: 'ccdv-f',
+    domain: 3,
+    title: 'Claude Code',
+    intro: `Domain 3 (8% of scored items) checks that you can drive Claude Code correctly on every surface and extend it for a team. The first objective is operation: sessions, the CLAUDE.md hierarchy, settings, permission modes, headless and streaming output, and built-in commands. The second is customisation: looking at a repeatable workflow and picking the right extension (Skill, plugin, Rules file, hook, subagent, or slash command), then authoring and packaging it so the whole team gets it.`,
+    sources: ['guide-ccdvf', 'cc-overview', 'cc-memory', 'cc-settings', 'cc-iam', 'cc-headless', 'cc-cli-reference', 'cc-slash-commands', 'cc-skills', 'cc-subagents', 'cc-hooks', 'cc-plugins', 'cc-workflows'],
+    notes: [
+      { date: NOTE_DATE, text: 'Permission mode names have been `default`, `acceptEdits`, `plan`, and `bypassPermissions`; newer releases add further modes. Built-in command names (`/init`, `/memory`, `/permissions`, `/compact`, `/clear`, `/context`, `/resume`, `/mcp`, `/agents`, `/hooks`, `/model`) and CLI flags (`--continue`, `--resume`, `-p`, `--output-format`, `--input-format`, `--permission-mode`, `--max-turns`) change between releases; verify with `claude --help` and the CLI reference.' },
+      { date: NOTE_DATE, text: 'Surface capabilities differ and move quickly: web and mobile sessions run in Anthropic-hosted cloud environments against a repository, so they load committed project configuration but not a laptop\'s home-directory files or local stdio MCP servers. Recent releases also merged custom slash commands into Skills (a Skill can be invoked as a command). Plugin manifest and marketplace file locations (`.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`) should be checked against the current plugin docs.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvf-3.1',
+        explanation: `Claude Code is one agent available on several **surfaces**: the terminal CLI, a desktop app, IDE extensions (such as VS Code and JetBrains), the web, and mobile. Local surfaces (CLI, desktop, IDE) run on your machine and see your files, home-directory settings, and local MCP servers. Web and mobile sessions run in a cloud environment against a repository, so they see what is committed to it, not your laptop's personal configuration. When behaviour differs across surfaces, first ask which configuration each one loaded.
+
+**Sessions.** Each session has its own context. Resume the most recent one with \`claude --continue\`, pick an earlier one with \`claude --resume\` or \`/resume\`, reset with \`/clear\`, and summarise a long session with \`/compact\`. \`/context\` shows what is filling the window.
+
+**CLAUDE.md hierarchy.** Instruction files are layered: organisation-managed policy, user (\`~/.claude/CLAUDE.md\`), project (\`./CLAUDE.md\`, committed), and subdirectory files that load when Claude works in that directory. They are all loaded together rather than replacing one another; when they conflict, the more specific file is the one that should win, so put repository conventions in the project file and keep personal preferences in the user file. \`@path\` imports pull in other files, and \`/memory\` shows what is loaded.
+
+**settings.json** controls permissions, environment variables, hooks, and model. Precedence runs managed, then command-line flags, then \`.claude/settings.local.json\`, then \`.claude/settings.json\`, then \`~/.claude/settings.json\`.
+
+**Permission modes.** \`default\` asks before edits and commands that are not pre-allowed; \`acceptEdits\` auto-accepts file edits; \`plan\` explores read-only and proposes a plan; \`bypassPermissions\` skips prompts and belongs only in an isolated sandbox. Prefer specific allow and deny rules over a blanket mode.
+
+**Headless and streaming.** \`claude -p "<prompt>"\` runs one task non-interactively for scripts and CI. \`--output-format json\` returns one result object; \`stream-json\` emits events as they happen, and \`--input-format stream-json\` lets a program feed messages in. Limit tools with \`--allowedTools\` and turns with \`--max-turns\`.
+
+**Built-in commands** worth knowing: \`/init\` (draft a CLAUDE.md), \`/permissions\`, \`/model\`, \`/mcp\`, \`/agents\`, \`/hooks\`, \`/compact\`, \`/clear\`, \`/context\`, \`/resume\`.`,
+        example: `**Five situations, five correct moves:**
+
+\`\`\`text
+1. Yesterday's refactoring session must continue with its context.
+   -> claude --continue        (or /resume to pick an older one)
+2. A risky schema migration across 30 files; you want a reviewed plan first.
+   -> plan mode (Shift+Tab or --permission-mode plan), approve, then execute
+3. A nightly job must post a JSON verdict a script can parse.
+   -> claude -p "Review the diff in PR $PR" --output-format json --allowedTools "Read,Grep"
+4. A dashboard must show tool calls live while a headless run works.
+   -> claude -p "..." --output-format stream-json
+5. Two hours in, answers ignore early decisions; /context shows 85% used,
+   mostly old test logs.
+   -> /compact with a note to keep the decisions, or /clear and restate them
+\`\`\`
+
+**Cross-surface check.** A developer starts the same task from the mobile app and Claude ignores the team's lint rule. The rule was in her \`~/.claude/CLAUDE.md\`, which the cloud session never loads. Moving it to the committed project CLAUDE.md fixes every surface at once.`,
+        mistake: `**Mistake: silencing permission prompts with \`bypassPermissions\` on a normal workstation.** It is tempting because prompts interrupt flow and the flag makes them disappear. You recognise it when a developer's shell history shows the skip-permissions flag on their laptop, or when Claude runs a destructive command nobody approved. The fix is targeted: add allow rules for the safe commands you run often (tests, lint), use \`acceptEdits\` when you only want edits auto-accepted, add deny rules for sensitive paths, and keep full bypass for disposable containers or VMs with no access to secrets or production.`,
+        keyPoints: [
+          'Local surfaces load your home-directory config; web and mobile sessions load only what the repository commits.',
+          'CLAUDE.md files layer (managed, user, project, subdirectory); put shared conventions in the committed project file.',
+          'Permission modes: default, acceptEdits, plan, bypassPermissions (isolated sandboxes only); prefer specific rules.',
+          'Headless: claude -p with json for one result object or stream-json for live events.',
+          'Sessions: --continue, --resume, /compact, /clear, /context.',
+        ],
+        check: {
+          id: 'ccdvf-3.1-k1',
+          stem: 'A CI step runs Claude Code and a separate process must react to each tool call while the run is still in progress. Which invocation fits?',
+          options: [
+            { id: 'a', text: 'claude -p with --output-format json.' },
+            { id: 'b', text: 'An interactive session in plan mode.' },
+            { id: 'c', text: 'claude -p with --output-format stream-json.' },
+            { id: 'd', text: 'claude --continue resuming the previous CI session.' },
+          ],
+          correct: 'c',
+          why: 'stream-json emits events as they occur, so another process can react mid-run. The json format is tempting because it is also machine-readable, but it returns a single object only when the run finishes.',
+        },
+        related: { architectLessons: ['3.1', '3.4', '3.6'], devLessons: ['dev-claude-code-extensions'] },
+      },
+      {
+        id: 'ccdvf-3.2',
+        explanation: `When a team repeats a workflow, Claude Code offers several extension mechanisms. Choose by answering four questions: **who triggers it, must it happen every time, does it need its own context, and how far must it be shared?**
+
+- **Slash command**: a saved prompt the *user* triggers by name, such as \`/release-notes\`, with arguments passed in (\`$ARGUMENTS\`). Good for a routine someone starts deliberately. Stored in \`.claude/commands/\` (project) or \`~/.claude/commands/\` (personal).
+- **Skill**: a folder with a \`SKILL.md\` (frontmatter \`name\` and \`description\`, then instructions) plus optional scripts and reference files. Only the description is loaded up front; Claude loads the rest when a task matches, so a Skill can carry a long procedure without costing context in every session. Good for know-how that applies to a recognisable kind of task.
+- **Rules file**: a Markdown file in \`.claude/rules/\`, optionally with \`paths:\` globs in frontmatter so it applies only when Claude works on matching files. Good for conventions tied to part of the codebase, such as API handlers or migrations.
+- **Hook**: a command that runs on an event (\`PreToolUse\`, \`PostToolUse\`, \`Stop\`, \`SessionStart\`, and others), configured in settings. It runs every time, whatever the model decides. Good for formatting after edits, blocking protected paths, or notifications. Exit code 2 from a \`PreToolUse\` hook blocks the call and returns the message to Claude.
+- **Subagent**: a Markdown definition in \`.claude/agents/\` with its own system prompt, tool list, and optionally model. It works in a separate context and returns a summary. Good for verbose or specialised work (running a test suite, a security review) that would clutter the main session.
+- **Plugin**: the packaging and distribution unit. A plugin bundles commands, Skills, agents, hooks, and MCP servers with a manifest and version, and is installed from a marketplace. Use it when the same extensions must reach many repositories or teams and be updated together.
+
+For one repository, committing the \`.claude/\` directory is often enough. Once several repositories need the same tools, a versioned plugin avoids copies drifting apart. Author with distribution in mind: no secrets in files (reference environment variables), clear descriptions, and a version number teams can pin.`,
+        example: `**Team requests mapped to mechanisms:**
+
+\`\`\`text
+"Run prettier after every edit"                         -> PostToolUse hook (must always happen)
+"Follow our migration conventions in db/migrations/**"  -> Rules file with paths: ["db/migrations/**"]
+"/changelog v2.3 should draft notes from merged PRs"    -> slash command (user-triggered)
+"Know our 40-page incident runbook when debugging prod" -> Skill (loaded only when relevant)
+"Security review of a diff without flooding the chat"   -> subagent with Read/Grep only
+"All 14 service repos need the above, kept in sync"     -> plugin from the team marketplace
+\`\`\`
+
+**Plugin layout:**
+
+\`\`\`text
+platform-tools/
+  .claude-plugin/plugin.json      {"name": "platform-tools", "version": "1.4.0", "description": "..."}
+  commands/changelog.md
+  skills/incident-runbook/SKILL.md
+  skills/incident-runbook/reference/runbook.md
+  agents/security-reviewer.md
+  hooks/hooks.json
+\`\`\`
+
+\`\`\`markdown
+---
+name: incident-runbook
+description: Use when investigating a production incident or alert in our services; covers triage order, dashboards, and rollback steps.
+---
+Start with the triage order in reference/runbook.md ...
+\`\`\``,
+        mistake: `**Mistake: putting every workflow into CLAUDE.md.** It is tempting because CLAUDE.md is always loaded, so it feels like the safest place. You recognise it when CLAUDE.md grows to hundreds of lines, long procedures crowd the context in every session, and rules that must always hold (formatting, protected paths) are still skipped sometimes. The fix is to keep CLAUDE.md short and general, move task-specific procedures into Skills, path-specific conventions into Rules files, mandatory actions into hooks, and package them as a plugin when several repositories need them.`,
+        keyPoints: [
+          'User-triggered routine: slash command. Task-matched know-how loaded on demand: Skill.',
+          'Path-scoped conventions: Rules file with paths globs. Must happen every time: hook.',
+          'Verbose or specialised work in its own context: subagent.',
+          'Sharing across many repositories with versioning: plugin from a marketplace.',
+        ],
+        check: {
+          id: 'ccdvf-3.2-k1',
+          stem: 'Twelve repositories need the same data-migration procedure, with long reference docs and helper scripts, used only when someone works on a migration. Which mechanism fits?',
+          options: [
+            { id: 'a', text: 'A section added to each repository\'s CLAUDE.md file.' },
+            { id: 'b', text: 'A Skill, distributed to the repos in a team plugin.' },
+            { id: 'c', text: 'A PreToolUse hook that runs on every Bash command.' },
+            { id: 'd', text: 'A personal slash command in each developer\'s home.' },
+          ],
+          correct: 'b',
+          why: 'A Skill loads its long material only when the task matches, and a plugin keeps twelve repositories on one versioned copy. CLAUDE.md is tempting because it is always loaded, but that puts the whole procedure into every session and leaves twelve copies to drift.',
+        },
+        related: { architectLessons: ['3.2', '3.3', '1.5', '1.3'], devLessons: ['dev-claude-code-extensions', 'dev-accelerators'] },
+      },
+    ],
+  },
+  // ---------------------------------------------------------------- Domain 4
+  {
+    id: 'ccdvf-d4',
+    exam: 'ccdv-f',
+    domain: 4,
+    title: 'Eval, Testing, and Debugging',
+    intro: `Domain 4 (10% of scored items) covers proving that a Claude application does what it should and finding out why it does not. You will construct evaluations from a stated quality goal (golden sets, code checks, behavioural checks, regression suites, and LLM-as-judge graders calibrated against human labels) and diagnose failures from traces, deciding whether the fault is in your integration code or in the model's output before choosing a fix.`,
+    sources: ['guide-ccdvf', 'eval-tests', 'guard-hallucinations', 'guard-consistency', 'api-stop-reasons', 'eng-context'],
+    notes: [
+      { date: NOTE_DATE, text: 'Agreement thresholds and sample sizes in these examples are illustrative, not official targets. Anthropic\'s console tooling for prompt evaluation changes over time; the design principles here do not depend on it.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvf-4.1',
+        explanation: `An evaluation starts from a **stated quality goal** and turns it into checks you can run repeatedly. "Summaries should be good" is not testable; "every summary states the customer's requested action and contains no claim absent from the ticket" is.
+
+**Golden set.** Collect representative inputs with known-good outputs or labels: common cases, edge cases, and each segment that matters (languages, document types, customer tiers). Keep it versioned and add every production failure you fix, so it never recurs silently.
+
+**Choose the cheapest grader that measures the criterion.**
+
+- *Code checks*: schema validity, exact or normalised match, required fields present, numbers within tolerance. Fast, cheap, deterministic.
+- *Behavioural checks*: did the agent call the lookup tool before answering, ask for clarification on an ambiguous request, decline an out-of-scope request? Assert on the trace, not only the final text.
+- *LLM-as-judge*: for criteria that need judgement, such as faithfulness or tone. Give the judge a specific rubric, the source material, and a constrained output (for example PASS/FAIL with a reason). Use a separate call from the one that produced the output.
+- *Human review*: the reference standard, used to create labels and to spot-check.
+
+**Calibrate the judge.** Before trusting a judge, have humans label a sample, run the judge on the same items, and compare. Look beyond overall agreement: if failures are rare, a judge that always says PASS scores high agreement while catching nothing. Measure how many of the human-labelled failures it catches and how many of its flags are real, per segment. Refine the rubric until agreement is acceptable for the risk, then re-check periodically.
+
+**Regression tests** run the suite on every prompt, model, or tool change and compare against the last accepted baseline.
+
+**Defensible metrics** match the goal and the risk: recall on the unsafe class when misses are costly, precision when false alarms erode trust, per-segment results instead of a single average, and pass rates over several samples per input, because outputs vary between runs.`,
+        example: `**Goal:** "Ticket summaries name the customer's requested action and contain no unsupported claims."
+
+\`\`\`text
+golden set: 300 tickets, stratified: billing 100, outage 100, account 100; 12% known-unfaithful drafts seeded
+checks:
+  code     - JSON valid; requested_action non-empty; length <= 80 words
+  judge    - rubric: FAIL if any sentence states a fact not in the ticket; output {verdict, sentence}
+  behaviour- if ticket lacks a requested action, summary says "none stated" (not invented)
+calibration (150 human-labelled):
+  v1 rubric: overall agreement 91%, judge caught 9 of 18 human FAILs   -> not acceptable
+  v2 rubric (quote the unsupported sentence; examples of paraphrase vs new fact):
+             overall agreement 94%, caught 16 of 18, 3 false flags   -> accepted
+regression gate: block release if faithfulness FAIL rate rises > 2 points vs baseline on any segment
+\`\`\`
+
+**Walkthrough.** v1 looked fine on overall agreement but missed half of the failures it exists to catch. Measuring on the failure class exposed it; the rubric change fixed it.`,
+        mistake: `**Mistake: trusting an uncalibrated judge and a single average.** Asking a model to "rate this summary 1–10" and reporting the mean is tempting because it is quick and produces a tidy number. You recognise it when scores barely move after obvious regressions, when the same model grades its own outputs generously, or when one segment fails while the average looks healthy. The fix is a specific rubric with a constrained verdict, calibration against human labels with attention to the rare failure class, and results reported per segment.`,
+        keyPoints: [
+          'Turn the quality goal into testable criteria before choosing graders.',
+          'Prefer code checks where possible; use LLM judges for judgement-based criteria, with a rubric.',
+          'Calibrate judges against human labels, measuring catch rate on the failure class, not only overall agreement.',
+          'Keep a versioned golden set, add fixed failures to it, and gate releases on regression results per segment.',
+        ],
+        check: {
+          id: 'ccdvf-4.1-k1',
+          stem: 'An LLM judge agrees with human labels on 95% of 400 answers. Humans marked 20 answers unsafe; the judge flagged 2 of them. What should the team conclude?',
+          options: [
+            { id: 'a', text: 'The judge is ready, since 95% agreement is high.' },
+            { id: 'b', text: 'Agreement should be measured on a larger sample.' },
+            { id: 'c', text: 'The judge misses most unsafe answers; revise it.' },
+            { id: 'd', text: 'Human labels are unreliable and should be dropped.' },
+          ],
+          correct: 'c',
+          why: 'With only 5% unsafe answers, high overall agreement hides that the judge caught 2 of 20 failures, which is the case it exists for. A larger sample is tempting, but the miss rate on the unsafe class is already clear from this one.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccdvf-4.2',
+        explanation: `Debugging a Claude application starts with naming the failure mode, then deciding where it originates, then fixing the cause.
+
+**Common failure modes:**
+
+- **Hallucination**: the output states facts not supported by the inputs.
+- **Refusal**: the model declines a legitimate task, shown by \`stop_reason: "refusal"\` or a declining answer. Often caused by missing context about who the user is and why the task is legitimate, or by ambiguous framing.
+- **Under-acting**: the model answers from general knowledge instead of calling a tool, stops before the task is done, or claims an action it never performed.
+- **Context loss**: earlier facts, constraints, or decisions are ignored later in a conversation or run.
+- **Format drift**: output structure changes across calls or degrades in long outputs.
+- **Inconsistent output**: the same input produces materially different answers across runs.
+
+**Integration layer or model output?** Look at the exact request that was sent, not the request you meant to send. Was the needed document actually in it, or did retrieval return nothing? Did a helper truncate the transcript? Did a tool error get converted into an empty string that the model then "filled in"? Did the harness drop earlier turns or thinking blocks? Was the response cut off by \`max_tokens\` and then parsed as complete? If the request was complete and correct and the model still erred, the fix belongs in the prompt, the examples, the schema, the tools, or the model choice. If the request was wrong, fix the code: no prompt can repair missing input.
+
+**Reproduce before fixing.** Replay the logged request several times. A failure that appears in every replay is structural; one that appears occasionally points to sampling variance and ambiguous instructions.
+
+**Fix the cause, not the symptom.** Adding "do not make things up" does not fix an empty retrieval result; retrying until the output parses does not fix a schema that forces invented values; a regex that strips stray prose does not fix instructions that invite it. Typical cause-level fixes: repair retrieval or truncation; return tool errors with \`is_error\`; allow "not found" or null; add explicit criteria and examples for inconsistent judgements; use structured outputs for format; tighten tool descriptions or use \`tool_choice\` when the model under-acts; pin key facts outside summarised history for context loss. Then add the case to the golden set.`,
+        example: `**Report:** "The HR assistant invented a parental-leave policy of 26 weeks."
+
+\`\`\`text
+request log (turn 4):
+  system: "Answer only from <policies>. If absent, say you cannot find it."
+  <policies></policies>                      <- empty
+  user: "How long is parental leave?"
+retrieval log: index="hr-policies-v2" -> 0 hits   (documents were re-indexed to "hr-policies-v3")
+response: "Employees receive 26 weeks of paid parental leave..."  stop_reason=end_turn
+replays: 5/5 produce a confident answer
+\`\`\`
+
+**Diagnosis.** Failure mode: hallucination. Origin: the integration layer, because retrieval pointed at a stale index and sent an empty policy block. Secondary model issue: with an empty block, the model ignored the "say you cannot find it" instruction.
+
+**Fix, in order.** (1) Point retrieval at the current index and alert when it returns zero hits for a policy question. (2) When nothing is retrieved, do not call the model with an empty block; return "not found" from code, or send an explicit marker such as \`<policies status="none_found"/>\`. (3) Add this question with an empty-retrieval fixture to the golden set.`,
+        mistake: `**Mistake: patching the prompt for a defect in the plumbing.** When output is wrong, the reflex is to add instructions ("never invent policies", "always use JSON"). It is tempting because prompt edits are fast and sometimes hide the symptom on the test case. You recognise it when the logged request shows missing, truncated, or malformed inputs, or when the same symptom returns under slightly different inputs. The fix is to inspect the exact request and tool results first, repair the integration defect, and only then adjust the prompt for any remaining model-side behaviour.`,
+        keyPoints: [
+          'Name the failure mode: hallucination, refusal, under-acting, context loss, format drift, or inconsistency.',
+          'Inspect the exact logged request to decide integration layer versus model output.',
+          'Replay several times: consistent failures are structural; occasional ones point to variance and ambiguity.',
+          'Fix the cause (retrieval, truncation, schema, tools, criteria) and add the case to the golden set.',
+        ],
+        check: {
+          id: 'ccdvf-4.2-k1',
+          stem: 'Meeting summaries omit decisions made late in long meetings. Logged requests show a helper cuts every transcript to its first 8,000 characters. What is the right fix?',
+          options: [
+            { id: 'a', text: 'Tell the model to give late decisions special care.' },
+            { id: 'b', text: 'Move to a larger model with a bigger context window.' },
+            { id: 'c', text: 'Sample each summary three times and merge results.' },
+            { id: 'd', text: 'Fix the helper so the full transcript is sent.' },
+          ],
+          correct: 'd',
+          why: 'The model never receives the end of the transcript, so this is context loss caused by the integration layer; only fixing the truncation restores the input. A larger model is tempting, but the helper would still cut the same text before any model sees it.',
+        },
+        related: { architectLessons: ['4.4', '5.1'], devLessons: ['dev-evals'] },
+      },
+    ],
+  },
+  // ---------------------------------------------------------------- Domain 5
+  {
+    id: 'ccdvf-d5',
+    exam: 'ccdv-f',
+    domain: 5,
+    title: 'Model Selection and Optimization',
+    intro: `Domain 5 (12% of scored items) asks you to explain and control what a model does at the level of tokens, sampling, and thinking options; to pick a model tier against quality, latency, and cost with evidence, and plan for new model releases; and to read usage data, find the dominant cost driver, and choose and quantify the fix, including where to place prompt-cache breakpoints. Items often include numbers: token counts, latencies, prices, or usage fields.`,
+    sources: ['guide-ccdvf', 'api-models', 'api-context-windows', 'api-token-counting', 'api-extended-thinking', 'api-prompt-caching', 'api-batch', 'eval-tests'],
+    notes: [
+      { date: NOTE_DATE, text: 'Prices and multipliers are deliberately illustrative. At the time of writing, 5-minute cache writes cost about 1.25 times the base input price, 1-hour cache writes more, cache reads about one tenth, and Message Batches about half price; up to four cache breakpoints are allowed per request, and models have a minimum cacheable prefix length. All of these differ by model and change; check the current pricing and prompt caching docs.' },
+      { date: NOTE_DATE, text: 'Thinking controls vary by model generation: older models use extended thinking with a fixed `budget_tokens`; newer models add adaptive thinking (the model decides how much to think) and an effort setting. Some newer models also restrict which sampling parameters (temperature, top_p, top_k) can be combined, or fix them while thinking is on. Model names, tiers, snapshot IDs, and deprecation dates change with each release; check the models overview and deprecations pages.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvf-5.1',
+        explanation: `**Tokens** are the units a model reads and writes: pieces of words, punctuation, and whitespace. Token counts, not characters or words, determine cost, latency, and whether a request fits. Ratios differ by language and content (code, tables, and non-Latin scripts often use more tokens per word), so measure with the token-counting endpoint rather than estimate.
+
+The **context window** is a fixed budget shared by everything in a request: system prompt, tool definitions, conversation history, documents, images, and the output (including any thinking). \`max_tokens\` caps the output; when it is reached, the response stops with \`stop_reason: "max_tokens"\`. A request whose input plus requested output exceeds the window cannot complete, and very full windows also dilute attention on any single fact.
+
+**Sampling.** At each step the model produces a probability distribution over the next token and one is sampled. \`temperature\` (and \`top_p\` / \`top_k\`) shape that distribution: lower values make likely tokens even more likely. This is why the same prompt can give different answers, and why even a temperature of 0 does not guarantee byte-identical outputs. Tests should check properties (valid schema, correct label, required facts present) over several samples, not exact strings. For tasks with one right answer, consistency comes more from clear criteria and examples than from temperature alone.
+
+**Thinking and effort.** Extended thinking lets the model reason in \`thinking\` blocks before answering. Older models take a fixed thinking budget; newer models offer **adaptive thinking**, where the model decides how much to think per request, and an **effort** level that trades thoroughness against tokens and latency. Thinking tokens are output tokens: they count toward \`max_tokens\`, are billed, and add latency. More thinking helps multi-step reasoning, maths, and complex planning; it adds little to simple extraction or classification.
+
+Use these mechanics to **predict, explain, and control** behaviour: truncated answers point to \`max_tokens\` (often consumed by thinking); varying labels point to sampling plus vague criteria; slow, expensive simple calls point to an effort or thinking setting that is too high; a forgotten instruction in a huge prompt points to context budget rather than model capability.`,
+        example: `**Observed behaviours and their mechanics:**
+
+\`\`\`text
+1. After enabling thinking, 30% of answers end mid-sentence; stop_reason=max_tokens; max_tokens=2000.
+   -> thinking now uses most of the 2,000 output tokens. Raise max_tokens or lower effort/budget.
+2. A sentiment classifier returns "neutral" or "negative" for the same review across runs.
+   -> sampling plus an unclear boundary. Add criteria and 3 boundary examples; then test label
+      agreement over 5 samples per input instead of one exact-match run.
+3. A FAQ bot at high effort answers simple questions in 9 s; quality is the same at low effort.
+   -> effort is spending tokens on easy requests. Use low effort (or adaptive thinking) for this route.
+4. A 180k-token prompt of logs plus one rule at the very start; the rule is ignored.
+   -> the budget is spent on noise. Trim logs to relevant lines and restate the rule near the question.
+\`\`\`
+
+**Token check before sending:**
+
+\`\`\`ts
+const { input_tokens } = await client.messages.countTokens({ model, system, messages, tools });
+if (input_tokens + maxTokens > CONTEXT_LIMIT) trimHistory();
+\`\`\``,
+        mistake: `**Mistake: expecting temperature 0 to make outputs reproducible.** It is tempting because temperature 0 sounds like "no randomness", and early test runs often match. You recognise it when exact-match tests flake, or when a "deterministic" pipeline produces different labels in production. The fix is to design for variation: test properties rather than exact strings, run several samples per case, make the task unambiguous with criteria and examples, and use structured outputs where format must be fixed. Where a decision must be identical every time, compute it in code.`,
+        keyPoints: [
+          'Tokens, not words, drive cost, latency, and fit; count them with the token-counting endpoint.',
+          'The context window is shared by inputs and outputs, including thinking; max_tokens caps output.',
+          'Sampling makes outputs vary; temperature 0 is not a determinism guarantee, so test properties over samples.',
+          'Thinking and effort trade tokens and latency for reasoning; they help hard reasoning, not simple extraction.',
+        ],
+        check: {
+          id: 'ccdvf-5.1-k1',
+          stem: 'After a team turns on thinking, short answers start ending with stop_reason "max_tokens". max_tokens is unchanged at 1,500. What explains it?',
+          options: [
+            { id: 'a', text: 'Thinking tokens count toward the output cap.' },
+            { id: 'b', text: 'Thinking makes the context window smaller.' },
+            { id: 'c', text: 'Thinking forces a higher sampling temperature.' },
+            { id: 'd', text: 'The API halves max_tokens when thinking is on.' },
+          ],
+          correct: 'a',
+          why: 'Thinking is generated output, so it consumes the same 1,500-token allowance as the answer; raise max_tokens or lower the thinking effort. A smaller context window is tempting, but the window is not the limit being hit; the stop reason names the output cap.',
+        },
+        related: { devLessons: ['dev-tokens-context', 'dev-prompts-thinking'] },
+      },
+      {
+        id: 'ccdvf-5.2',
+        explanation: `Claude models come in **tiers**: a small, fast, inexpensive tier (Haiku), a balanced tier (Sonnet), and a most-capable tier (Opus). Higher tiers usually reason better on hard tasks but cost more per token and respond more slowly. Selecting a tier is an evidence-based trade-off, not a default.
+
+**Start from the binding constraint.** Requirements usually include a quality floor, a latency limit, and a budget, and one of them binds hardest. A voice agent's time-to-first-token limit may rule out large tiers before quality is even discussed; a legal-analysis tool's accuracy floor may rule out small tiers regardless of cost.
+
+**Evaluate candidates on your own golden set.** Run each candidate tier on the same representative cases and measure the quality metric, p50 and p95 latency, and cost per request. Pick the least expensive tier that meets the quality floor within the latency and budget limits, and record the numbers as the justification. Public benchmarks do not tell you how a model does on your task.
+
+**Route when the workload is mixed.** If most requests are easy and a few are hard, a small tier with escalation (by a classifier, a confidence rule, or a failed validation) to a larger tier can meet both quality and budget. Keep the model choice separate from thinking settings: enabling more thinking on a small tier and moving to a larger tier are different levers.
+
+**Plan for releases.** Models are released, updated, and eventually deprecated and retired on published schedules. Pin a dated snapshot in production so behaviour changes only when you choose. When a new model or snapshot arrives:
+
+1. Run the full regression suite and compare per segment against the current baseline, including format, refusals, tool-calling behaviour, latency, and cost, not only headline accuracy.
+2. Expect prompt sensitivity: newer models may follow instructions more literally or need different examples. Fix prompts using the eval results.
+3. Roll out gradually (shadow or canary traffic), with a rollback path to the pinned snapshot.
+4. Track deprecation dates so migration happens before a retirement forces it.`,
+        example: `**Requirement:** route incoming support emails to one of 14 queues. Quality floor: 95% correct on the golden set. Latency: p95 under 1.5 s. Volume: 400,000 emails per month.
+
+\`\`\`text
+golden set: 1,200 labelled emails (stratified by queue and language)
+tier      accuracy   p95 latency   relative cost per email
+small     96.1%      0.6 s         1x
+balanced  97.4%      1.3 s         ~4x
+largest   97.9%      2.8 s         ~20x
+\`\`\`
+
+**Decision:** the small tier. It clears the 95% floor and the latency limit at the lowest cost; the largest tier fails the latency limit outright. Per-segment check: Spanish emails score 91% on the small tier, so the team adds Spanish examples to the prompt and re-runs (95.8%) rather than moving every email to a larger tier.
+
+**Release plan:** production pins the small tier's dated snapshot. When a new small-tier snapshot ships, CI runs the 1,200-email suite; promotion requires no segment to drop more than one point and p95 to stay under 1.5 s, then 10% canary traffic for a week.`,
+        mistake: `**Mistake: choosing the most capable tier by default, or upgrading by changing an alias.** Both are tempting: the biggest model feels safest, and a new model "should be better". You recognise the first when a high-volume, simple task runs on the largest tier with no eval showing a smaller one fails, and the second when production behaviour changes on a date nobody deployed anything. The fix is to choose with golden-set numbers against the binding constraint, pin snapshots, and promote new models only after regression evals and a canary.`,
+        keyPoints: [
+          'Identify the binding constraint (quality floor, latency, or budget) before comparing tiers.',
+          'Measure candidate tiers on your own golden set; choose the least expensive one that meets every limit.',
+          'Mixed workloads can route easy requests to a small tier and escalate hard ones.',
+          'Pin snapshots; gate model upgrades on per-segment regression evals and a gradual rollout; track deprecations.',
+        ],
+        check: {
+          id: 'ccdvf-5.2-k1',
+          stem: 'A voice assistant must start speaking within 700 ms. On its eval, the small tier scores 94.8% and a larger tier 97% at 1.9 s. The floor is 95%. What should the team do?',
+          options: [
+            { id: 'a', text: 'Use the larger tier, since only it meets the quality floor.' },
+            { id: 'b', text: 'Use the small tier and close the gap with prompt work.' },
+            { id: 'c', text: 'Use the larger tier with streaming to hide its latency.' },
+            { id: 'd', text: 'Lower the quality floor to 94% so either tier passes.' },
+          ],
+          correct: 'b',
+          why: 'Latency binds: the larger tier cannot start within 700 ms, while the small tier is 0.2 points under the floor, a gap prompt and example work can often close and the eval can confirm. Streaming is tempting, but it speeds up later tokens, not the 1.9 s wait before the first one.',
+        },
+        related: { devLessons: ['dev-model-selection', 'dev-evals'] },
+      },
+      {
+        id: 'ccdvf-5.3',
+        explanation: `Cost work starts with data, not with a favourite optimisation. Each response reports usage: \`input_tokens\` (uncached input), \`cache_creation_input_tokens\` (input written to the cache), \`cache_read_input_tokens\` (input read from the cache), and \`output_tokens\` (including thinking). Multiply by the prices for each, group by route, and the **dominant cost driver** usually stands out: repeated uncached input, long outputs, heavy thinking, oversized tool results, retries, or real-time calls for work nobody is waiting for.
+
+**Prompt caching** addresses repeated input. The cache matches an exact prefix in the order tools, then system, then messages, up to a breakpoint marked with \`cache_control\`. Anything that differs before the breakpoint (a timestamp, a user ID, a reordered tool list) causes a miss.
+
+- *Single breakpoint*: one marker after the static prefix (tools and system prompt) when everything after it varies.
+- *Layered breakpoints*: several markers placed by change cadence, for example after the static instructions, then after a per-customer document that changes a few times a day, so each layer is reused on its own schedule.
+- *Rolling breakpoint*: in a multi-turn conversation or agent loop, move the marker to the newest message each turn so the whole earlier conversation is read from cache on the next turn.
+- *Checkpoint placement*: put stable content first and variable content last; place the marker at the end of the longest stable prefix; make sure the prefix is above the model's minimum cacheable length. Cache writes cost a little more than normal input and reads cost much less, so caching pays when a prefix is reused within its lifetime.
+
+**Batch processing** addresses urgency: work with no one waiting, such as nightly enrichment or backfills, costs about half through the Message Batches API, and can be combined with caching.
+
+**Token budgets** address output and waste: lower \`max_tokens\` where answers should be short, ask for a structured label instead of an essay, reduce thinking effort on easy routes, trim tool outputs to the fields needed, and summarise long histories.
+
+**Quantify the impact** before choosing: estimate the share of cost the driver represents and what fraction the fix removes. A fix to a driver that is 5% of spend cannot save more than 5%.`,
+        example: `**Usage for one route (per request, averages over a month):**
+
+\`\`\`text
+input_tokens                 12,000   (tools+system 10,000 | customer policy 1,500 | question 500)
+cache_read_input_tokens           0
+output_tokens                   300
+illustrative prices: input $3 / M tokens, output $15 / M, cache read 0.1x input
+cost/request: input 12,000 x $3/M = $0.0360   output 300 x $15/M = $0.0045   total $0.0405
+dominant driver: uncached input (89% of cost)
+\`\`\`
+
+**Fix:** layered breakpoints, one after tools and system, one after the customer policy.
+
+\`\`\`json
+{ "system": [ { "type": "text", "text": "<10k static instructions>", "cache_control": { "type": "ephemeral" } } ],
+  "messages": [ { "role": "user", "content": [
+    { "type": "text", "text": "<customer policy>", "cache_control": { "type": "ephemeral" } },
+    { "type": "text", "text": "<question>" } ] } ] }
+\`\`\`
+
+**Expected impact** (mostly cache hits): static 10,000 read at $0.30/M = $0.0030; policy 1,500 read = $0.00045; question 500 uncached = $0.0015; output unchanged $0.0045. Total about $0.0095 per request, roughly a 75% reduction before the small cost of periodic cache writes. Moving the route to a smaller tier was rejected because it changes behaviour; batching was rejected because users wait for answers.`,
+        mistake: `**Mistake: optimising before finding the dominant driver.** Teams enable caching or switch tiers because it is the optimisation they know. It is tempting because each technique has a famous saving. You recognise it when the change ships and the bill barely moves: caching added to a route whose cost is mostly output, or a cached prefix that starts with a per-request timestamp so it never hits (\`cache_read_input_tokens\` stays at 0). The fix is to break cost down by token type and route first, choose the lever that matches the largest component, and confirm with the usage fields after deploying.`,
+        keyPoints: [
+          'Break cost down by usage field and route before choosing a lever; quantify the share the fix can remove.',
+          'Caching matches exact prefixes (tools, system, messages); variable content before a breakpoint causes misses.',
+          'Single, layered (by change cadence), and rolling (per turn) breakpoints suit different request shapes.',
+          'Batches suit work nobody waits for; token budgets cut output, thinking, and oversized tool results.',
+        ],
+        check: {
+          id: 'ccdvf-5.3-k1',
+          stem: 'A tagging route\'s usage shows output tokens are 70% of its cost: each call returns a paragraph of reasoning, but the code reads only a single tag. Which change cuts cost most?',
+          options: [
+            { id: 'a', text: 'Add a cache breakpoint after the system prompt.' },
+            { id: 'b', text: 'Move the route to the Message Batches API.' },
+            { id: 'c', text: 'Ask for only the tag and lower max_tokens.' },
+            { id: 'd', text: 'Add a longer list of examples to the prompt.' },
+          ],
+          correct: 'c',
+          why: 'Output is the dominant driver, and nobody uses the paragraph, so constraining output to the tag removes most of the cost. A cache breakpoint is tempting because caching is a well-known saving, but it reduces input cost, which is only 30% here.',
+        },
+        related: { architectLessons: ['4.5'], devLessons: ['dev-cost'] },
+      },
+    ],
+  },
   // <next-domain>
 ];

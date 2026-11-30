@@ -366,5 +366,601 @@ Select ONE.`,
     explanation: 'Rank by exposure using the stated mitigations. Cost is capped and regressions are bounded by coverage and rollback, but an unvetted dependency that passes tests is merged and published with no human in the loop, spreading to every consumer. That combination makes supply-chain risk the top item.',
     sources: ['guide-ccarp', 'cc-headless', 'cc-security'],
   }),
+  q({
+    familyId: 'ccarp-risk-claims-pipeline-top-two',
+    objective: 'ccarp-5.3',
+    type: 'multi',
+    selectCount: 2,
+    stem: `An insurer is reviewing a proposed claims-intake pipeline before launch. Architecture review notes:
+
+- Claims documents arrive only from authenticated broker portals.
+- Extraction uses an MCP server for OCR maintained by a single outside contributor; deployment pulls \`latest\` on every container start.
+- Nightly backfill of 2 million historical claims runs on the same API workspace and rate limits as the live intake path, which has a 15-minute processing commitment to brokers.
+- Every extracted claim is reviewed by an adjuster before any payment decision.
+- The model version in use has a published retirement date 14 months away.
+
+Which TWO risks have the highest exposure and should lead the risk register?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: false, text: 'Prompt injection from text embedded in submitted claims documents steering the extraction toward a false payout.',
+        assumption: 'Injection through documents is always a top risk in document pipelines.',
+        refutingFact: 'Documents come only from "authenticated broker portals" and every extraction is reviewed "by an adjuster before any payment decision".',
+        consequence: 'Mitigation effort concentrates on a path already bounded by authentication and human review.',
+        wouldBeRightIf: 'Claims could be submitted anonymously and extracted values flowed straight into payment.' },
+      { id: 'b', correct: true, text: 'Dependency risk from the unpinned, single-maintainer OCR MCP server changing or being compromised between deployments.',
+        whyItWorks: 'Unreviewed code and tool descriptions enter production on every restart from a source with no maintainer redundancy; likelihood is real and impact spans every claim.',
+        supportingClue: 'The server is "maintained by a single outside contributor" and deployment "pulls latest on every container start".' },
+      { id: 'c', correct: true, text: 'Quota exhaustion from the nightly backfill consuming the shared rate limits and breaching the 15-minute intake commitment.',
+        whyItWorks: 'A 2-million-claim batch on the same limits as a time-bound live path makes contention likely and directly breaks a contractual commitment.',
+        supportingClue: 'The backfill "runs on the same API workspace and rate limits as the live intake path" with a 15-minute commitment.' },
+      { id: 'd', correct: false, text: 'Hallucinated field values in extracted claims leading to incorrect payment decisions reaching policyholders.',
+        assumption: 'Extraction errors flow directly into consequential decisions.',
+        refutingFact: 'An adjuster reviews every extracted claim "before any payment decision", which bounds the impact of a wrong field.',
+        consequence: 'Quality work is prioritised over two unmitigated risks that can stop or corrupt the whole pipeline.',
+        wouldBeRightIf: 'High-confidence extractions were auto-approved for payment without adjuster review.' },
+      { id: 'e', correct: false, text: 'Model retirement forcing an unplanned migration that changes extraction behaviour after the pipeline goes live.',
+        assumption: 'Model lifecycle changes are an imminent operational threat.',
+        refutingFact: 'The retirement date is "14 months away", leaving time for a planned migration with regression testing.',
+        consequence: 'A low-likelihood near-term risk displaces two that could hit in the first week.',
+        wouldBeRightIf: 'The retirement date fell within the first quarter after launch.' },
+    ],
+    decidingClue: 'An unpinned single-maintainer dependency and a backfill sharing limits with a time-bound live path.',
+    explanation: 'Ranking by exposure means discounting risks the notes already mitigate. Authentication plus adjuster review bounds injection and extraction errors, and the retirement date is distant. The unpinned OCR server and the shared-limit backfill are both likely and high-impact with no stated mitigation.',
+    sources: ['guide-ccarp', 'cc-mcp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-risk-register-webhook-surface',
+    objective: 'ccarp-5.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `A draft risk register for a release-notes agent ranks "hallucinated content in release notes" as the top risk. Design facts from the same document:
+
+- Runs start from a public webhook URL; the handler does not verify signatures.
+- The agent reads the ticket named in the webhook payload, drafts notes, and calls \`deploy_docs_site\`, which publishes to the customer-facing documentation site.
+- A technical writer edits every draft before the weekly publish, but \`deploy_docs_site\` is also callable during drafting.
+
+Which revision to the register's ranking is justified?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Rank first the unauthenticated trigger that lets anyone start runs able to publish to the customer docs site.',
+        whyItWorks: 'An unsigned public webhook plus a publish tool callable mid-run gives outsiders a direct path to public content, bypassing the writer\'s review entirely.',
+        supportingClue: 'The webhook "does not verify signatures" and `deploy_docs_site` "is also callable during drafting".' },
+      { id: 'b', correct: false, text: 'Keep hallucination first, because the agent\'s visible output reaches customers and inaccuracy damages trust.',
+        assumption: 'Content accuracy dominates because the output is customer-facing.',
+        refutingFact: 'A technical writer "edits every draft before the weekly publish", which mitigates inaccurate drafts on the intended path.',
+        consequence: 'The team invests in accuracy evaluation while attackers can trigger publication directly.',
+        wouldBeRightIf: 'Triggering were authenticated and the publish tool were only reachable after writer approval.' },
+      { id: 'c', correct: false, text: 'Rank first token exhaustion, because a public webhook can be flooded with requests that each start a run.',
+        assumption: 'Volume abuse of the trigger is the worst outcome of an unauthenticated endpoint.',
+        refutingFact: 'The same endpoint lets an attacker steer runs that can publish to the customer-facing site, a higher-impact outcome than spend.',
+        consequence: 'Rate limiting is added but a single crafted request can still publish attacker-influenced content.',
+        wouldBeRightIf: 'The agent had no publishing capability and its only side effect were cost.' },
+      { id: 'd', correct: false, text: 'Rank first a dependency failure of the documentation site\'s hosting, which would stop release notes reaching customers.',
+        assumption: 'Availability of the publishing target is the main operational risk.',
+        refutingFact: 'Nothing in the facts suggests hosting instability, while an unauthenticated trigger to a publish tool is stated outright.',
+        consequence: 'An unevidenced availability risk is ranked above a stated, exploitable attack path.',
+        wouldBeRightIf: 'The design notes reported recurring outages of the documentation host.' },
+    ],
+    decidingClue: 'An unsigned public webhook starts runs that can call a publish tool before human review.',
+    explanation: 'Exposure ranking must follow the stated design. The human edit step mitigates hallucination only on the intended path; the unauthenticated trigger plus an always-available publish tool creates an attack surface that skips that review. Fixes follow naturally: verify webhook signatures and make publishing reachable only after approval.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+
+  // ---------------------------------------------------------------- 5.4 Human-in-the-loop checkpoints
+  q({
+    familyId: 'ccarp-hitl-gate-at-action-not-plan',
+    objective: 'ccarp-5.4',
+    type: 'single',
+    selectCount: 1,
+    stem: `An SRE agent handles storage-capacity incidents. Current design: the agent proposes a remediation plan, an on-call engineer approves the plan in chat, and the agent then executes up to 20 tool calls without further checks. Last week the approved plan said "expand volume data-07"; during execution the agent decided data-07 was unhealthy and called \`delete_volume(data-07)\` followed by a re-create, losing six hours of unreplicated writes. Most remediations are resizes and pod restarts, which on-call wants fully automated after plan approval.
+
+Which change places the checkpoint correctly?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Require the on-call engineer to approve each of the up to 20 tool calls individually as the agent executes them.',
+        assumption: 'More approvals throughout execution are the safe response to an unexpected action.',
+        refutingFact: 'On-call wants resizes and restarts "fully automated after plan approval"; only the destructive call needed a check.',
+        consequence: 'Every remediation slows down and approval fatigue grows, while the real risk is one class of irreversible call.',
+        wouldBeRightIf: 'Every tool available to the agent were irreversible or affected data integrity.' },
+      { id: 'b', correct: false, text: 'Require the plan to list every tool call in advance in more detail, and have the approver review it more carefully.',
+        assumption: 'A more detailed plan approval will prevent the agent from deviating during execution.',
+        refutingFact: 'The agent deviated from an approved plan mid-run; plan approval does not bind what the agent actually calls.',
+        consequence: 'Approvers spend longer on plans while the agent can still choose an unplanned destructive call later.',
+        wouldBeRightIf: 'Execution were a deterministic script that could only run the steps listed in the approved plan.' },
+      { id: 'c', correct: true, text: 'Intercept destructive calls such as volume deletion at execution and pause for approval of that exact call and its arguments.',
+        whyItWorks: 'The gate sits where irreversibility occurs, on the real parameters, so unplanned destructive steps always stop while routine resizes and restarts run unattended.',
+        supportingClue: 'The loss came from an unplanned `delete_volume(data-07)` after plan approval, while resizes and restarts are acceptable-risk paths.' },
+      { id: 'd', correct: false, text: 'Add a post-incident review of every executed tool call so that deviations from the approved plan are caught and coached.',
+        assumption: 'Reviewing actions after the fact provides adequate control over agent behaviour.',
+        refutingFact: 'Deleting a volume lost "six hours of unreplicated writes"; a review after execution cannot restore them.',
+        consequence: 'The deviation is documented, but the next one destroys data just the same.',
+        wouldBeRightIf: 'All actions were reversible, so after-the-fact review could undo mistakes.' },
+    ],
+    decidingClue: 'The destructive call was not in the approved plan, so plan-level approval never saw it.',
+    explanation: 'A human checkpoint must sit at the irreversible action itself and evaluate the real call, because agents can deviate from an approved plan. Gating only destructive operations keeps routine remediations automated, while per-call approval and after-the-fact review either stall the workflow or arrive too late.',
+    sources: ['guide-ccarp', 'sdk-hooks', 'eng-building-agents'],
+  }),
+  q({
+    familyId: 'ccarp-hitl-approval-fatigue-context',
+    objective: 'ccarp-5.4',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A procurement agent raises purchase orders. Every PO goes to a single approval queue showing "Agent requests PO for vendor X — Approve/Reject". Data from the last quarter:
+
+- 410 approvals per day; median time on each is 6 seconds; 99.7% approved.
+- 92% of POs are repeat orders under $2,000 from contracted vendors.
+- Two incidents: a $48,000 PO to a new vendor and a duplicate $31,000 order were both approved without anyone opening the details.
+
+Which TWO changes make the human checkpoint effective without stalling routine purchasing?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: false, text: 'Add a second approver to every PO so that two people must independently approve before the order is sent.',
+        assumption: 'Doubling the reviewers on every item will catch what one reviewer misses.',
+        refutingFact: 'Reviewers already rubber-stamp at "6 seconds" with 99.7% approval; adding more of the same review multiplies fatigue.',
+        consequence: 'Routine purchasing slows further and both approvers learn to click through.',
+        wouldBeRightIf: 'Volume were low and each PO were high value, so dual control were affordable and meaningful.' },
+      { id: 'b', correct: true, text: 'Auto-approve repeat orders under $2,000 from contracted vendors with sampled audit, and gate new vendors and higher values.',
+        whyItWorks: 'Human attention is reserved for the small set of high-stakes or novel POs, which is where both incidents occurred, while 92% of volume flows automatically.',
+        supportingClue: '"92% of POs are repeat orders under $2,000 from contracted vendors"; the incidents were a new vendor and large orders.' },
+      { id: 'c', correct: true, text: 'Show in each approval request the vendor history, amount versus usual, and any matching open orders that suggest duplication.',
+        whyItWorks: 'Reviewers can only catch a new vendor or a duplicate if the request surfaces those facts; the current bare approve/reject screen hides them.',
+        supportingClue: 'The queue shows only "Agent requests PO for vendor X", and both incidents were approved "without anyone opening the details".' },
+      { id: 'd', correct: false, text: 'Remove the approval gate and have the agent request human input only when it reports low confidence in a purchase.',
+        assumption: 'The model\'s self-reported confidence is a reliable signal of which purchases are risky.',
+        refutingFact: 'The incidents involved a new vendor and a duplicate, risks defined by business facts, not by how unsure the model felt.',
+        consequence: 'High-value or duplicate orders the agent is confident about go out with no human check.',
+        wouldBeRightIf: 'Confidence scores had been calibrated against labelled outcomes and shown to predict bad POs.' },
+      { id: 'e', correct: false, text: 'Require approvers to type a written justification for each approval so that they engage with every request.',
+        assumption: 'Forcing written justification will turn rubber-stamping into genuine review.',
+        refutingFact: 'With "410 approvals per day", typing justifications for routine repeat orders stalls the queue without surfacing the missing details.',
+        consequence: 'Approval time rises sharply, justifications become boilerplate, and routine purchasing slows.',
+        wouldBeRightIf: 'Only a handful of high-value POs reached the queue each day.' },
+    ],
+    decidingClue: 'Reviewers approve 410 bare requests a day in 6 seconds, and 92% are routine.',
+    explanation: 'A checkpoint is only effective if humans see few enough items, and enough context, to judge them. Tiering by value and vendor novelty moves routine volume out of the queue, and enriching the request lets reviewers spot new vendors and duplicates. Extra approvers and typed justifications add friction without information.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-hitl-pause-branch-not-batch',
+    objective: 'ccarp-5.4',
+    type: 'single',
+    selectCount: 1,
+    stem: `A vendor-onboarding agent processes a nightly batch of about 300 supplier records. For each it validates tax IDs, enriches company data, and writes to the ERP. Writing new bank details for payment is irreversible in practice (funds may be sent the next morning), so it requires finance approval. Today the agent calls a blocking \`await_approval()\` inline; when the first bank-detail change appears around record 12, the whole batch waits until finance arrives at 9 a.m., and most records miss the morning ERP sync.
+
+Which design keeps the checkpoint while avoiding the stall?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Move the approval to the end of the batch so finance approves all bank-detail changes together after every record is written.',
+        assumption: 'Deferring approval to one batch review avoids blocking while still involving finance.',
+        refutingFact: 'If writes happen first and approval comes after, bank details are already in the ERP, and "funds may be sent the next morning".',
+        consequence: 'The checkpoint becomes a retrospective review of an action that is already effective.',
+        wouldBeRightIf: 'Bank-detail writes were staged and only took effect after the end-of-batch approval.' },
+      { id: 'b', correct: true, text: 'Persist the pending bank change with its evidence, skip to the next record, and resume that record when finance approves it.',
+        whyItWorks: 'Only the high-stakes branch pauses, with durable state so it can resume later, while every acceptable-risk record completes in time for the sync.',
+        supportingClue: 'The inline blocking `await_approval()` makes "the whole batch wait" although only bank-detail changes need approval.' },
+      { id: 'c', correct: false, text: 'Let the agent write bank-detail changes when the tax ID validates successfully, and send finance a summary of changes each morning.',
+        assumption: 'A validated tax ID is enough evidence to make an irreversible payment change safely.',
+        refutingFact: 'Finance approval is required because bank-detail changes are "irreversible in practice"; tax ID validity does not verify bank ownership.',
+        consequence: 'A fraudulent bank-detail change for a real supplier passes validation and payment is redirected.',
+        wouldBeRightIf: 'The bank details were verified by an independent automated check such as confirmation of payee.' },
+      { id: 'd', correct: false, text: 'Run the batch in the afternoon when finance is available so that inline approvals are answered within minutes.',
+        assumption: 'The stall is a staffing-hours problem that scheduling can solve.',
+        refutingFact: 'The batch exists to meet "the morning ERP sync"; moving it changes the business timeline rather than the blocking design.',
+        consequence: 'Records miss a different deadline, and any slow approval still blocks every later record.',
+        wouldBeRightIf: 'The downstream sync could move to the afternoon and finance offered a guaranteed response time.' },
+    ],
+    decidingClue: 'One inline blocking approval holds up hundreds of unrelated, acceptable-risk records.',
+    explanation: 'Human-in-the-loop gates should pause only the branch that needs a decision. Checkpointing the pending change and continuing the rest keeps the gate before the irreversible write without stalling the batch; moving approval after the write or removing it defeats the control.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-hitl-timeout-fail-closed',
+    objective: 'ccarp-5.4',
+    type: 'single',
+    selectCount: 1,
+    stem: `A treasury agent prepares intercompany transfers and pauses for approval from a treasury officer before any transfer over $250,000. Business stakeholders complain that approvals sometimes sit for more than 24 hours over weekends, delaying month-end close. A proposed change in the design document reads: "If no response within 24 hours, the gate auto-approves so the agent can proceed." Transfers cannot be recalled once released.
+
+How should the architect revise the timeout behaviour?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Accept the proposal but shorten the timeout to four hours so that unapproved transfers are released sooner during close.',
+        assumption: 'A shorter auto-approve window reduces both delay and risk.',
+        refutingFact: 'Any auto-approval releases a transfer that "cannot be recalled" without the required human decision.',
+        consequence: 'High-value irreversible transfers go out unreviewed even more often.',
+        wouldBeRightIf: 'The action were reversible, such as a draft journal entry that could be undone after review.' },
+      { id: 'b', correct: false, text: 'Accept the proposal and send the treasury officer a notification each time a transfer is auto-approved after the timeout.',
+        assumption: 'Notifying after release preserves accountability for the decision.',
+        refutingFact: 'Transfers "cannot be recalled once released", so a notification after the fact gives the officer nothing to act on.',
+        consequence: 'The audit trail records that nobody approved the transfer before money moved.',
+        wouldBeRightIf: 'Released transfers could be reversed within a window the notification falls inside.' },
+      { id: 'c', correct: false, text: 'Raise the approval threshold to $1 million so fewer transfers reach the gate during weekends and month-end.',
+        assumption: 'Fewer gated items will solve the weekend delay without changing the timeout risk.',
+        refutingFact: 'The obligation is human approval for transfers over $250,000; changing the threshold alters the risk policy, not the timeout problem.',
+        consequence: 'Irreversible transfers between $250,000 and $1 million go out with no human decision at all.',
+        wouldBeRightIf: 'Treasury policy owners had agreed a new threshold based on loss history.' },
+      { id: 'd', correct: true, text: 'Fail closed: on timeout keep the transfer held, escalate to a named backup approver, and alert the close lead.',
+        whyItWorks: 'The irreversible action never proceeds without a human decision, while escalation to a backup addresses the real cause of the delay, an unavailable approver.',
+        supportingClue: '"Transfers cannot be recalled once released", and the delays come from approvals sitting unanswered over weekends.' },
+    ],
+    decidingClue: 'The gated action is irreversible, so a timeout must never turn into approval.',
+    explanation: 'For irreversible, high-stakes actions, a gate that times out must fail closed. The legitimate concern, delay, is addressed by escalation paths and backup approvers rather than by converting silence into consent. Auto-approval with notification or shorter windows removes the checkpoint in exactly the cases it exists for.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+
+  // ---------------------------------------------------------------- 5.5 Architectural controls for compliance obligations
+  q({
+    familyId: 'ccarp-compliance-erasure-derived-stores',
+    objective: 'ccarp-5.5',
+    type: 'single',
+    selectCount: 1,
+    stem: `A European retailer's customer assistant is in scope for a data-subject erasure obligation: on request, all personal data about a customer must be deleted within 30 days, with evidence. Current design:
+
+- API traffic runs under a zero-data-retention arrangement.
+- Conversation transcripts are stored in the app database for quality review.
+- Each conversation is summarised and embedded into a vector store that the assistant retrieves from for "returning customer" context.
+- Summaries are keyed by conversation ID only.
+
+Which control set evidences the erasure obligation?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Rely on the zero-data-retention arrangement, since it ensures the model provider keeps no customer data after each request.',
+        assumption: 'Provider-side retention settings cover all places personal data is held.',
+        refutingFact: 'Transcripts, summaries and embeddings are stored in the retailer\'s own database and vector store, which ZDR does not touch.',
+        consequence: 'An erasure request is confirmed while personal data remains retrievable by the assistant.',
+        wouldBeRightIf: 'The application stored nothing itself and the only copy of data was transient at the provider.' },
+      { id: 'b', correct: true, text: 'Key transcripts, summaries and embeddings by customer ID, and log each erasure job\'s deletions across all three stores.',
+        whyItWorks: 'Every store holding personal data, including derived summaries and vectors, can be found and deleted for one customer, and the log provides evidence within 30 days.',
+        supportingClue: 'Summaries are "keyed by conversation ID only", so derived data cannot currently be located by customer.' },
+      { id: 'c', correct: false, text: 'Add PII redaction to transcripts before storage so the stored conversations no longer contain personal data.',
+        assumption: 'Redacting stored text removes the data from the scope of the erasure obligation.',
+        refutingFact: 'Summaries and embeddings of each conversation are still retrievable as "returning customer" context, which is itself personal data.',
+        consequence: 'Some identifiers are masked, but the assistant can still recall the customer\'s history after an erasure request.',
+        wouldBeRightIf: 'The redaction removed all personal data reliably and no derived stores existed.' },
+      { id: 'd', correct: false, text: 'Set a 30-day retention TTL on transcripts and the vector store so all data ages out within the erasure window.',
+        assumption: 'Automatic expiry within 30 days satisfies an on-request erasure obligation.',
+        refutingFact: 'The obligation requires deletion on request "with evidence", and a blanket TTL also destroys the quality-review and returning-customer features.',
+        consequence: 'Legitimate retention purposes are lost and there is still no per-request evidence of deletion.',
+        wouldBeRightIf: 'The obligation were a maximum retention period rather than per-request erasure.' },
+    ],
+    decidingClue: 'Derived summaries and embeddings are keyed by conversation ID, so they cannot be found per customer.',
+    explanation: 'Compliance controls must reach every store that holds personal data, including derived ones. ZDR governs provider retention, redaction leaves summaries and vectors, and TTLs do not answer per-request erasure. Customer-keyed storage with a logged deletion job is what evidences the obligation.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-compliance-decision-audit-trail',
+    objective: 'ccarp-5.5',
+    type: 'single',
+    selectCount: 1,
+    stem: `A lender uses Claude to draft adverse-action explanations for declined applications; a credit officer approves each before sending. The regulator requires that for any decision, the lender can reconstruct for seven years what information was used, what system produced the explanation, and who approved it. Today the system logs the final approved letter and the officer's ID. Prompts change roughly monthly, the model ID is configured in an environment variable, and retrieval pulls policy sections from a versioned store.
+
+Which control evidences the obligation?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Store the full conversation transcript with the model provider for seven years so it can be retrieved on request.',
+        assumption: 'The provider can serve as the system of record for regulated audit evidence.',
+        refutingFact: 'The obligation is the lender\'s to evidence; a transcript alone does not capture prompt version or retrieved policy versions.',
+        consequence: 'Audit evidence depends on another party\'s retention and still lacks the configuration used.',
+        wouldBeRightIf: 'A contractual retention service were in place and transcripts included every configuration detail.' },
+      { id: 'b', correct: false, text: 'Add the approving officer\'s written rationale to the log, since human approval makes them accountable for the explanation.',
+        assumption: 'A human rationale substitutes for a record of how the draft was produced.',
+        refutingFact: 'The regulator requires "what information was used, what system produced the explanation", not only who approved it.',
+        consequence: 'Accountability is clearer but the decision still cannot be reconstructed.',
+        wouldBeRightIf: 'The obligation covered only approver identity and reasoning.' },
+      { id: 'c', correct: false, text: 'Pin the model ID and freeze prompts for seven years so that any past decision can be regenerated on demand.',
+        assumption: 'Regeneration is equivalent to a record of what happened.',
+        refutingFact: 'Model outputs are not deterministic and models are retired, so regeneration cannot reproduce the original; prompts also change "roughly monthly".',
+        consequence: 'The system stops improving and still cannot prove what produced a specific letter.',
+        wouldBeRightIf: 'The obligation were only to show which approved model and prompt configuration was in force during a period.' },
+      { id: 'd', correct: true, text: 'Write an immutable per-decision record with inputs, retrieved policy versions, prompt version, model ID, draft, approver and final letter.',
+        whyItWorks: 'Each required element, information used, producing configuration and approver, is captured at decision time in tamper-evident storage for the retention period.',
+        supportingClue: 'Prompts change monthly and the model ID lives in an environment variable, so today\'s log of letter and officer cannot show what produced it.' },
+    ],
+    decidingClue: 'The log captures only the final letter and approver, not the inputs or configuration that produced it.',
+    explanation: 'Audit obligations are evidenced by recording, at decision time, everything needed to reconstruct the decision. Because prompts and models change and outputs vary, regenerating later is not evidence. A per-decision immutable record with version identifiers is.',
+    sources: ['guide-ccarp', 'api-models', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-compliance-tenant-isolation-retrieval',
+    objective: 'ccarp-5.5',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A multi-tenant SaaS vendor offers a contract-review assistant. Enterprise contracts state: "Customer data will never be used to generate outputs for any other customer." Current design:
+
+- One shared vector index; each chunk has a \`tenant_id\` field.
+- The model receives a \`search(query, tenant_id)\` tool and the system prompt tells it which tenant it is serving.
+- A memory feature saves "useful clause patterns" to a shared notes table that all sessions can read.
+
+A customer's security team asks what controls evidence the contractual commitment.
+
+Which TWO controls should the architect specify?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: true, text: 'Bind the tenant filter server-side from the authenticated session, removing tenant_id from the tool\'s model-supplied parameters.',
+        whyItWorks: 'Isolation no longer depends on the model passing the right value; the retrieval service enforces the caller\'s tenant on every query.',
+        supportingClue: 'The model supplies `tenant_id` to `search` itself, based only on what the system prompt tells it.' },
+      { id: 'b', correct: false, text: 'Strengthen the system prompt with a rule that the assistant must never mention content belonging to other tenants.',
+        assumption: 'A clear instruction is adequate evidence of a contractual isolation commitment.',
+        refutingFact: 'The commitment says data will "never" be used for others; a probabilistic instruction cannot evidence "never".',
+        consequence: 'Leakage becomes less likely but cannot be ruled out, and the customer\'s security team gets no verifiable control.',
+        wouldBeRightIf: 'Isolation were already enforced by infrastructure and the instruction only shaped how the assistant explains scope.' },
+      { id: 'c', correct: true, text: 'Partition the memory notes per tenant so saved clause patterns are written and read only within the originating tenant.',
+        whyItWorks: 'Derived content from one customer\'s contracts can no longer inform another customer\'s outputs, closing the second leakage path.',
+        supportingClue: 'Memory saves patterns "to a shared notes table that all sessions can read", which crosses tenants by design.' },
+      { id: 'd', correct: false, text: 'Run PII detection and redaction on all contract text before it is indexed or saved to memory.',
+        assumption: 'Removing personal data removes the cross-tenant obligation.',
+        refutingFact: 'The commitment covers all "customer data", including commercial terms that are not PII.',
+        consequence: 'Names are masked but one customer\'s negotiated clauses can still shape another customer\'s review.',
+        wouldBeRightIf: 'The obligation were a privacy rule about personal data rather than a contractual data-segregation commitment.' },
+      { id: 'e', correct: false, text: 'Enable zero-data-retention with the model provider so no customer data persists between requests.',
+        assumption: 'Provider-side retention settings prevent cross-tenant use of data.',
+        refutingFact: 'The cross-tenant paths are the vendor\'s own shared index and shared notes table, which ZDR does not govern.',
+        consequence: 'The vendor can cite ZDR while its own stores still mix tenants.',
+        wouldBeRightIf: 'The concern were the model provider retaining or training on submitted contracts.' },
+    ],
+    decidingClue: 'The model chooses the tenant filter itself, and memory notes are shared across all sessions.',
+    explanation: 'Tenant isolation is evidenced by controls that do not depend on model behaviour: tenant scoping bound from the authenticated session, and per-tenant partitioning of every store that holds derived data. Prompts, PII redaction and ZDR address other obligations.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-compliance-residency-observability-leak',
+    objective: 'ccarp-5.5',
+    type: 'single',
+    selectCount: 1,
+    stem: `A German insurer must keep policyholder data processed and stored within the EU. The architecture calls Claude through a cloud provider surface configured for an EU region, stores conversations in an EU database, and uses an EU-hosted vector store. During review, the architect notices the tracing SDK exports full prompts and completions to the team's observability SaaS, whose only data centre is in the US. Engineers rely on these traces to debug retrieval failures.
+
+Which change evidences the residency obligation while preserving debuggability?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Switch model calls to a different region of the same cloud provider with higher quota, since the model path is the main processing.',
+        assumption: 'Residency compliance depends only on where model inference runs.',
+        refutingFact: 'Inference is already in an EU region; the violation is traces with full prompts leaving for a US-only service.',
+        consequence: 'Nothing changes for the trace export, and moving regions could itself break residency.',
+        wouldBeRightIf: 'The model endpoint were the component running outside the EU.' },
+      { id: 'b', correct: true, text: 'Send traces to an EU-hosted collector, or export only metadata such as IDs, timings, and retrieved-chunk IDs, to the US tool.',
+        whyItWorks: 'Policyholder content stays in the EU while engineers keep the spans and retrieval identifiers they need to debug failures.',
+        supportingClue: 'The tracing SDK "exports full prompts and completions" to an observability SaaS "whose only data centre is in the US".' },
+      { id: 'c', correct: false, text: 'Enable zero-data-retention for model calls so policyholder data is not stored by the model provider at all.',
+        assumption: 'Retention settings at the provider address where data is processed and stored.',
+        refutingFact: 'ZDR governs provider retention, not location, and the leak is to the team\'s own US observability vendor.',
+        consequence: 'The insurer reports a control that does not touch the actual cross-border transfer.',
+        wouldBeRightIf: 'The obligation were about how long the provider may retain prompts, not where data resides.' },
+      { id: 'd', correct: false, text: 'Disable tracing in production and reproduce failures in a staging environment with synthetic data when debugging.',
+        assumption: 'Turning off the leaking component is the only compliant option.',
+        refutingFact: 'Engineers "rely on these traces to debug retrieval failures", and production retrieval issues often depend on real queries.',
+        consequence: 'Residency is met but debugging production failures becomes slow guesswork.',
+        wouldBeRightIf: 'No in-region or metadata-only tracing option existed and the obligation outweighed debuggability.' },
+    ],
+    decidingClue: 'Full prompts and completions are exported to a US-only observability service.',
+    explanation: 'Residency obligations cover every data path, including telemetry. The model, database and vector store are compliant; the trace export is not. Routing traces in-region or exporting metadata only satisfies the obligation and keeps the debugging signal, whereas ZDR and region changes address the wrong component.',
+    sources: ['guide-ccarp', 'cloud-bedrock', 'cloud-vertex'],
+  }),
+
+  // ---------------------------------------------------------------- 5.6 Bias source identification and mitigation
+  q({
+    familyId: 'ccarp-bias-fewshot-prompt-framing',
+    objective: 'ccarp-5.6',
+    type: 'single',
+    selectCount: 1,
+    stem: `A rental-housing platform uses Claude to produce a "tenancy readiness" summary from applicant documents for landlords. An audit found applicants with freelance or gig income receive "weak" ratings 2.4 times more often than salaried applicants with similar verified income and payment history. The prompt contains four worked examples; all four strong-rated examples feature salaried employees with payslips, and the only weak example is a freelancer with irregular deposits. Swapping in examples with a strong-rated freelancer cut the gap substantially on a held-out set.
+
+What is the most likely source of the bias, and which mitigation fits?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Data bias in the applicant pool; rebalance the applicant documents so freelancers and salaried workers appear in equal numbers.',
+        assumption: 'Disparities in outputs usually come from the input population.',
+        refutingFact: 'Applicants had "similar verified income and payment history", and changing only the examples cut the gap.',
+        consequence: 'Effort goes into reshaping input data that was not the cause, and the skewed examples remain.',
+        wouldBeRightIf: 'The model were fine-tuned or the examples retrieved from historical decisions that were themselves skewed.' },
+      { id: 'b', correct: true, text: 'Prompt framing from skewed examples; rebuild them to cover varied income types and tie ratings to explicit criteria.',
+        whyItWorks: 'The examples teach the model an employment-type shortcut; balanced examples with criteria-based reasoning remove the cue, and the held-out test already shows the effect.',
+        supportingClue: 'All strong-rated examples are salaried, and swapping in a strong freelancer example "cut the gap substantially".' },
+      { id: 'c', correct: false, text: 'Evaluation-design bias in the audit; the gap disappears if ratings are compared only within each employment type.',
+        assumption: 'Disparity across groups is an artefact of how the audit grouped applicants.',
+        refutingFact: 'The audit compared applicants "with similar verified income and payment history", so the comparison is already controlled.',
+        consequence: 'A real disparity is explained away and landlords keep receiving skewed summaries.',
+        wouldBeRightIf: 'The audit had compared raw rates without controlling for income or payment history.' },
+      { id: 'd', correct: false, text: 'Model bias; add an instruction telling the model to treat all income types fairly and avoid discrimination.',
+        assumption: 'A general fairness instruction counteracts a learned pattern in the prompt.',
+        refutingFact: 'The examples themselves encode the pattern; a generic instruction leaves the skewed demonstrations in place.',
+        consequence: 'The gap may shrink slightly, but the examples keep pulling ratings toward salaried applicants.',
+        wouldBeRightIf: 'The prompt had no examples and the disparity persisted across neutral prompt variants.' },
+    ],
+    decidingClue: 'Every strong-rated example is salaried, and changing only the examples narrowed the gap.',
+    explanation: 'Distinguish the bias source from the evidence. The groups are matched on substantive factors and an intervention on the examples alone moves the gap, which points to prompt framing. Balanced, criteria-anchored examples address the cause; data rebalancing and generic fairness instructions do not.',
+    sources: ['guide-ccarp', 'pe-multishot'],
+  }),
+  q({
+    familyId: 'ccarp-bias-historical-label-data',
+    objective: 'ccarp-5.6',
+    type: 'single',
+    selectCount: 1,
+    stem: `A telecom's ticket-triage agent assigns urgency by retrieving the 10 most similar historical tickets and their human-assigned urgency labels as examples. An analysis shows tickets written in non-native English are marked "low" urgency 30% more often than equivalent outage tickets written fluently. Investigation of the historical data finds that human agents in past years downgraded such tickets at a similar rate, and the retrieved neighbours for non-fluent tickets are mostly other non-fluent tickets. The prompt itself defines urgency purely by service impact.
+
+Which mitigation addresses the source of the bias?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Relabel the historical examples using the service-impact definition and audit labels by writing style.',
+        whyItWorks: 'The bias lives in the labels the model imitates; correcting them against the stated definition removes the inherited pattern at its source.',
+        supportingClue: 'Past human agents "downgraded such tickets at a similar rate", and those labels are retrieved as examples.' },
+      { id: 'b', correct: false, text: 'Rewrite the prompt to emphasise that urgency depends only on service impact and not on writing quality.',
+        assumption: 'The prompt is underspecified about what urgency means.',
+        refutingFact: 'The prompt "defines urgency purely by service impact"; the model follows retrieved labelled examples that contradict it.',
+        consequence: 'The instruction competes with ten biased examples per ticket and the disparity largely persists.',
+        wouldBeRightIf: 'The prompt left urgency undefined and examples were neutral.' },
+      { id: 'c', correct: false, text: 'Rebuild the evaluation set with equal numbers of fluent and non-fluent tickets before drawing conclusions about bias.',
+        assumption: 'The disparity may be an artefact of an unbalanced evaluation set.',
+        refutingFact: 'The analysis compared "equivalent outage tickets", and the same pattern appears in historical human labels.',
+        consequence: 'Investigation is repeated while biased triage continues for real customers.',
+        wouldBeRightIf: 'The finding came from a small, unmatched sample with no controlled comparison.' },
+      { id: 'd', correct: false, text: 'Translate every ticket into fluent English before retrieval so non-fluent tickets match fluent neighbours.',
+        assumption: 'The problem is only that non-fluent tickets retrieve non-fluent neighbours.',
+        refutingFact: 'The retrieved labels themselves are biased, because past agents downgraded these tickets; any neighbours drawn from that pool carry the same labels.',
+        consequence: 'Neighbour mix shifts slightly but the biased labels still teach low urgency.',
+        wouldBeRightIf: 'Historical labels were accurate and only the similarity search grouped tickets by writing style.' },
+    ],
+    decidingClue: 'The historical labels retrieved as examples reproduce past human downgrading.',
+    explanation: 'When a system learns from historical human decisions, it inherits their bias. Here the prompt is correct, the comparison is controlled, and the labels show the same pattern, so the source is data. Correcting the labels addresses it; prompt wording and translation leave biased labels in place.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-bias-eval-reference-language',
+    objective: 'ccarp-5.6',
+    type: 'single',
+    selectCount: 1,
+    stem: `A bank's bilingual assistant answers product questions in English and Spanish. The offline evaluation shows Spanish answers scoring 18 points lower on "answer quality" than English ones. The quality score comes from an LLM judge comparing each answer to a reference answer; references were written in English and machine-translated for Spanish cases. A native-speaker review of 200 Spanish answers rated them on par with English answers, and flagged that many translated references were awkward or used different product terminology from the bank's Spanish materials.
+
+What is the most likely source of the disparity, and what should the team do?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Model capability gap in Spanish; route Spanish conversations to a larger model tier and re-run the evaluation.',
+        assumption: 'Lower scores in one language reflect weaker model performance in that language.',
+        refutingFact: 'Native-speaker review rated Spanish answers "on par with English answers".',
+        consequence: 'Cost rises for Spanish traffic while the flawed evaluation keeps reporting a gap.',
+        wouldBeRightIf: 'Native-speaker review had confirmed the Spanish answers were genuinely weaker.' },
+      { id: 'b', correct: false, text: 'Prompt framing; add Spanish few-shot examples and explicit Spanish terminology rules to the system prompt.',
+        assumption: 'The prompt is steering Spanish answers toward lower quality.',
+        refutingFact: 'Human review found the answers fine; the problem is in references "machine-translated" with mismatched terminology.',
+        consequence: 'Prompt changes may push answers toward the awkward references, optimising for a broken metric.',
+        wouldBeRightIf: 'Human reviewers had found Spanish answers using the wrong product terms.' },
+      { id: 'c', correct: false, text: 'Data bias in the retrieval corpus; add more Spanish product documents to the knowledge base before re-evaluating.',
+        assumption: 'Spanish answers are weaker because they draw on less Spanish source material.',
+        refutingFact: 'The answers were rated on par by native speakers, so retrieval is not producing worse answers.',
+        consequence: 'Corpus work is done without moving the score, because the reference answers remain the problem.',
+        wouldBeRightIf: 'Spanish answers had been found missing facts available only in English documents.' },
+      { id: 'd', correct: true, text: 'Evaluation-design bias; have native speakers write Spanish references and recalibrate the judge.',
+        whyItWorks: 'The disparity comes from the measuring instrument; fixing references and validating the judge against human ratings removes the artefact before any change to the system.',
+        supportingClue: 'References were "machine-translated for Spanish cases" and native review rated Spanish answers "on par".' },
+    ],
+    decidingClue: 'Human review rated Spanish answers on par; only the machine-translated references disagree.',
+    explanation: 'Before mitigating a disparity in outputs, confirm the measurement is valid for each group. Human ratings contradict the metric, and the Spanish references are machine-translated with off-brand terminology, so the bias is in evaluation design. Changing the model, prompt or corpus would optimise against a flawed yardstick.',
+    sources: ['guide-ccarp', 'eval-tests'],
+  }),
+  q({
+    familyId: 'ccarp-bias-counterfactual-evidence',
+    objective: 'ccarp-5.6',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A university uses Claude to draft first-pass summaries of scholarship applications for a review panel. A panel member noticed that in a set of 30 summaries, applicants with names common in one ethnic group seemed to be described with fewer achievement words. The provost wants to know whether this reflects real bias in the system before deciding on changes. The application form contains name, school, essays, grades and activities. The team has budget for about 2,000 model calls.
+
+Which TWO steps produce the evidence needed to determine whether, and where, bias exists?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: true, text: 'Run counterfactual pairs: the same applications with only the name changed across groups, then compare the achievement language.',
+        whyItWorks: 'Holding every substantive field constant isolates whether the name alone changes the summary, the specific concern raised.',
+        supportingClue: 'The observation was tied to names, and the form separates name from essays, grades and activities.' },
+      { id: 'b', correct: false, text: 'Remove names from the applications before summarisation, since that eliminates the possible cause immediately.',
+        assumption: 'Blinding the name is both the diagnosis and the cure.',
+        refutingFact: 'The provost wants evidence "before deciding on changes"; school and essay content can also act as group proxies.',
+        consequence: 'A change ships without knowing whether bias existed or whether proxies still carry it.',
+        wouldBeRightIf: 'Counterfactual testing had already confirmed a name effect and blinding were the chosen mitigation.' },
+      { id: 'c', correct: true, text: 'Measure achievement-word rates on a larger stratified sample, with a pre-agreed metric and confidence intervals by group.',
+        whyItWorks: 'Thirty summaries cannot separate real disparity from noise; a stratified sample with intervals shows whether the observed gap is real at scale.',
+        supportingClue: 'The concern came from "a set of 30 summaries", and the budget allows about 2,000 calls.' },
+      { id: 'd', correct: false, text: 'Add an instruction to the prompt asking the model to describe all applicants\' achievements equally regardless of background.',
+        assumption: 'A fairness instruction is a low-cost fix worth applying first.',
+        refutingFact: 'No bias has been established yet, and the provost asked for evidence first; the instruction also prevents a clean baseline.',
+        consequence: 'The baseline is contaminated and the team cannot tell whether bias existed or was fixed.',
+        wouldBeRightIf: 'Evidence had already established a prompt-level framing effect.' },
+      { id: 'e', correct: false, text: 'Ask the model to rate its own summaries for bias and flag any it judges unfair to the applicant.',
+        assumption: 'The model can reliably detect bias in its own outputs.',
+        refutingFact: 'The same model that may carry a name effect would be judging itself, with no controlled comparison against a baseline.',
+        consequence: 'Self-assessment produces reassuring but unvalidated numbers.',
+        wouldBeRightIf: 'The judge were a separate, human-calibrated evaluator used alongside controlled tests.' },
+    ],
+    decidingClue: 'The concern rests on 30 summaries, and the provost wants evidence before any change.',
+    explanation: 'Evaluating bias evidence requires controlled comparisons and adequate sample size. Counterfactual name swaps test causation, and a stratified sample with intervals tests whether the gap is real. Blinding or prompt fixes before measurement destroy the baseline, and self-grading is not independent evidence.',
+    sources: ['guide-ccarp', 'eval-tests', 'app-authored'],
+  }),
+
+  // ---------------------------------------------------------------- 6.1 Unsupportable commitments in requirements and SLAs
+  q({
+    familyId: 'ccarp-sla-identical-outputs',
+    objective: 'ccarp-6.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `An architect is reviewing a draft SLA for a Claude-based policy question-answering service for an insurer's call centre. The draft includes:
+
+1. "Median time to first token under 2 seconds."
+2. "The service will return identical answers for identical questions so agents can rely on consistent wording."
+3. "Answers will cite the policy section they rely on."
+4. "Unanswerable questions will be routed to a supervisor queue."
+
+The architecture uses retrieval over the policy library and free-text generation.
+
+Which commitment can the architecture not meet as written, and how should it be resolved?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Item 1; time to first token depends on load, so replace it with an asynchronous answer delivered within five minutes.',
+        assumption: 'Any latency commitment is unsafe for an LLM service.',
+        refutingFact: 'A median first-token target is measurable and achievable with streaming and an appropriate model tier.',
+        consequence: 'A supportable commitment is weakened and call-centre agents wait minutes for answers.',
+        wouldBeRightIf: 'The target were a p99 for complete long-form answers with extended reasoning.' },
+      { id: 'b', correct: false, text: 'Item 3; citation correctness cannot be guaranteed, so remove citations from the SLA and add them later as a feature.',
+        assumption: 'Including citations creates an unmeetable promise.',
+        refutingFact: 'Citations to retrieved sections can be validated against source IDs before display, so the commitment is supportable.',
+        consequence: 'Agents lose a verification aid and the actual unmeetable commitment stays in the SLA.',
+        wouldBeRightIf: 'The draft promised every citation would be legally sufficient without any validation step.' },
+      { id: 'c', correct: true, text: 'Item 2; restate it as consistent substance and approved phrasing, measured on a regression set.',
+        whyItWorks: 'Free-text generation varies across runs, so byte-identical answers cannot be promised; consistency of substance and templated wording where it matters can be measured and met.',
+        supportingClue: 'The architecture uses "free-text generation", and item 2 promises "identical answers for identical questions".' },
+      { id: 'd', correct: false, text: 'Item 4; detecting unanswerable questions is unreliable, so require agents to escalate manually instead.',
+        assumption: 'Routing on unanswerability cannot be implemented with a Claude-based system.',
+        refutingFact: 'Retrieval with no supporting section and explicit "cannot answer" outputs gives a workable, measurable routing rule.',
+        consequence: 'A useful automated safeguard is removed and the identical-output promise remains.',
+        wouldBeRightIf: 'The SLA promised that every unanswerable question would always be detected with no misses.' },
+    ],
+    decidingClue: 'The architecture generates free text, but the SLA promises identical wording for identical questions.',
+    explanation: 'Review SLA commitments against what the architecture can guarantee. Generated text is not byte-identical across runs, so the identical-answer promise must become a measurable consistency commitment, with templated wording where exact phrasing is required. The other items are supportable with streaming, citation validation and routing rules.',
+    sources: ['guide-ccarp', 'guard-consistency'],
+  }),
+  q({
+    familyId: 'ccarp-sla-latency-deep-reasoning',
+    objective: 'ccarp-6.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `Discovery notes for a commercial-lending client include: "Underwriters paste a 60–80 page credit memo and receive a complete risk assessment covering 14 factors. Must be done in under 3 seconds end to end (p95), because underwriters will not wait. Accuracy on the 14 factors must match the senior-underwriter benchmark." The prototype used a top-tier model with extended thinking and took 70–110 seconds per memo; a smaller tier without thinking took 14 seconds and missed the benchmark on 5 factors.
+
+What should the architect do with this requirement?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Accept it and meet the target by switching to the smallest, fastest model tier with a shorter prompt.',
+        assumption: 'Model tier changes can satisfy both latency and accuracy here.',
+        refutingFact: 'Even a smaller tier took 14 seconds and "missed the benchmark on 5 factors".',
+        consequence: 'The SLA is breached on both latency and accuracy, and trust is lost at launch.',
+        wouldBeRightIf: 'The task were a short classification where a small tier already met the benchmark.' },
+      { id: 'b', correct: true, text: 'Clarify the need: pre-compute the assessment on memo upload and commit to 3-second retrieval of it.',
+        whyItWorks: 'It keeps the accuracy commitment while moving the slow step out of the underwriter\'s wait, turning the latency promise into one the architecture can meet.',
+        supportingClue: 'The accurate configuration takes 70–110 seconds per memo, while the 3-second figure reflects underwriters "will not wait".' },
+      { id: 'c', correct: false, text: 'Accept it and parallelise the 14 factors into 14 simultaneous calls so the whole assessment completes in about 3 seconds.',
+        assumption: 'Splitting into parallel calls cuts end-to-end time proportionally.',
+        refutingFact: 'Each call still reads a 60–80 page memo and needs deep reasoning; parallel calls do not shrink per-call latency to 3 seconds.',
+        consequence: 'Cost rises sharply and latency remains far above the commitment.',
+        wouldBeRightIf: 'Each factor needed only a short excerpt and a fast tier met accuracy on it.' },
+      { id: 'd', correct: false, text: 'Accept it and relax the accuracy commitment to "best effort" so the faster configuration can be used.',
+        assumption: 'Accuracy can be traded away quietly to meet latency.',
+        refutingFact: 'The notes make accuracy against the senior-underwriter benchmark a stated requirement for a lending decision.',
+        consequence: 'Credit decisions rest on assessments that miss key risk factors.',
+        wouldBeRightIf: 'Stakeholders explicitly agreed the tool was a rough triage aid, not a risk assessment.' },
+    ],
+    decidingClue: 'The accurate configuration takes 70–110 seconds, while the requirement says 3 seconds end to end.',
+    explanation: 'When two commitments cannot both be met by the architecture, clarify the underlying need rather than silently breaking one. Underwriters need results without waiting, which pre-computation on upload satisfies while preserving the accuracy benchmark.',
+    sources: ['guide-ccarp', 'api-extended-thinking'],
+  }),
   // @@append@@
 ];

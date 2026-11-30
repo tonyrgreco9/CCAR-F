@@ -514,5 +514,677 @@ Walkthrough: generation was faithful to what it received; the failure began at c
       },
     ],
   },
+  // ───────────────────────────── Domain 3 ─────────────────────────────
+  {
+    id: 'ccdvp-d3',
+    exam: 'ccdv-p',
+    domain: 3,
+    title: 'Observability and Production Monitoring',
+    intro: `Domain 3 (12% of scored items) asks whether you can see what a live Claude system is doing, define what "healthy" means for it, and find systemic problems in large volumes of traces.
+
+LLM systems break the usual observability assumptions. A request can return HTTP 200 and still be wrong, a quality regression can arrive with a model update and no code change, and the most useful debugging data (prompts and outputs) is often the most sensitive. Expect items that weigh debuggability against privacy, that ask which signal would actually reveal a problem, and that require aggregate analysis (cohorts, rates, distributions) rather than reading one trace and generalising.`,
+    sources: ['guide-ccdvp', 'api-prompt-caching', 'api-token-counting', 'eval-tests', 'sdk-hooks'],
+    notes: [
+      { date: NOTE_DATE, text: 'OpenTelemetry semantic conventions for generative AI (span and attribute names for model calls, token usage, and tool calls) were still marked experimental in recent releases. Use them where they fit, but pin the convention version in your instrumentation and expect renames.' },
+      { date: NOTE_DATE, text: 'Zero-data-retention (ZDR) arrangements govern what the provider retains; they do not govern what your own logging, tracing, and analytics vendors keep. Confirm which features are eligible under your ZDR agreement in current documentation, and configure your own content capture separately.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvp-3.1',
+        explanation: `Instrumentation for a Claude system should let an on-call engineer answer three questions from data: what happened in this request, what did it cost, and why did the model do that?
+
+**Distributed traces for agent loops.** Model each request as a trace; each model call, tool call, subagent dispatch, and retrieval step as a span with a parent. Record on each model-call span: model ID, prompt version, \`stop_reason\`, input and output tokens, cache read and cache write tokens, latency, and time to first token if streaming. Tool spans record tool name, version, status, error class, and duration. Propagate trace context into MCP servers and downstream services so a slow database query shows up under the tool call that caused it.
+
+**Token and cost metrics.** Emit token counts from the API's usage fields, not estimates, and convert to cost with a versioned price table. Tag every metric with tenant, feature, model, and prompt version so cost can be attributed.
+
+**Cache diagnostics.** Track cache-read share of input per route. A sudden drop to near zero usually means the prefix changed: a timestamp or request ID in the system prompt, reordered tools, or a per-user value placed before the cache breakpoint.
+
+**Grounding and reasoning traceability.** For retrieval systems, log the IDs and scores of retrieved and cited passages so you can later prove which source supported an answer. For agents, log the sequence of decisions (tool chosen, arguments, result status). Treat any model-generated reasoning text as a debugging aid, not an audit record.
+
+**Structured log events.** Emit typed events (\`guardrail.blocked\`, \`tool.error\`, \`fallback.activated\`, \`approval.requested\`) with consistent fields, rather than free-text lines.
+
+**Content capture under privacy constraints.** Prompts and outputs are the most useful and most sensitive data. Make capture a configuration decision per route: metadata only by default; redacted content where allowed; full content only in a restricted store with short retention and access logging. Under zero-data-retention or regulatory constraints, your own traces must not quietly become the place sensitive content is retained.`,
+        example: `Span attributes for one model call in a healthcare-scheduling agent (content capture: metadata plus redacted):
+
+\`\`\`json
+{
+  "span": "llm.call", "parent": "agent.turn#4", "trace_id": "9c1e...",
+  "model": "pinned-snapshot", "prompt_version": "sched-v22",
+  "stop_reason": "tool_use",
+  "usage": {"input": 6120, "output": 214, "cache_read": 5480, "cache_write": 0},
+  "latency_ms": 1840, "ttft_ms": 610,
+  "tenant": "clinic-044", "feature": "reschedule",
+  "content": {"mode": "redacted", "prompt_sha256": "e3b0...", "pii_entities_removed": 3}
+}
+\`\`\`
+
+Walkthrough: the engineer can see this turn hit the cache (5,480 of 6,120 input tokens), chose a tool, and cost little. If a patient complaint arrives, the redacted content and hashes allow matching without exposing names. Full content for this route is disabled because the deployment runs under a zero-data-retention agreement and a hospital data-handling policy; the team uses synthetic replays to debug content-level issues.`,
+        mistake: `**Mistake:** logging full prompts and responses for every request "so we can debug anything later".
+
+**Why it is tempting:** content is the fastest way to understand a bad answer, and storage is cheap.
+
+**How to recognise it:** the log or tracing vendor now holds patient, financial, or customer data with long retention and broad access, even though the provider side runs under zero-data-retention.
+
+**Fix:** default to metadata and token metrics, capture redacted content where permitted, keep any full content in a restricted short-retention store, and debug sensitive routes with synthetic or consented replays.`,
+        keyPoints: [
+          'Trace each model call, tool call, subagent, and retrieval step as linked spans.',
+          'Record model ID, prompt version, stop_reason, token and cache usage, and latency on every model span.',
+          'A cache-read share that drops to near zero usually means the prefix changed.',
+          'Log retrieved and cited source IDs so grounding can be proven later.',
+          'Make content capture a per-route configuration; your own logs must respect privacy and ZDR commitments.',
+        ],
+        check: {
+          id: 'ccdvp-3.1-k',
+          stem: 'After a release, the cache-read share of input tokens on a chat route fell from 85% to 2%, with no change in traffic. Which instrumentation detail most quickly points to the cause?',
+          options: [
+            { id: 'a', text: 'The prompt version on each model span, compared before and after.' },
+            { id: 'b', text: 'The p95 latency of the route over the last seven days, plotted per hour.' },
+            { id: 'c', text: 'The full text of every user message captured during the release window for comparison.' },
+            { id: 'd', text: 'The number of tool calls per turn.' },
+          ],
+          correct: 'a',
+          why: 'A collapse in cache reads with unchanged traffic almost always means the cached prefix changed, and the prompt version attribute shows whether a new system prompt or tool set shipped. Latency confirms the symptom but not the cause, capturing every user message adds privacy risk without revealing a prefix change, and tool-call counts are unrelated to the prefix.',
+        },
+        related: { devLessons: ['dev-evals', 'dev-cost'] },
+      },
+      {
+        id: 'ccdvp-3.2',
+        explanation: `Service level indicators (SLIs) are the measurements; service level objectives (SLOs) are the targets. For LLM-backed services, the classic availability and latency SLIs are necessary but not sufficient, because a fast, successful response can still be wrong.
+
+**Choose SLIs in three layers.**
+
+- *Service health:* success rate (excluding client errors), latency (time to first token and total), fallback activation rate, rate-limit rejections.
+- *Quality:* a sampled, automated quality score (judge-scored correctness, groundedness, format validity), task success where you can observe it (ticket resolved without reopening, extraction accepted downstream), refusal rate, and guardrail block rate.
+- *Cost and usage:* tokens and cost per request and per successful task, cache-read share, tokens per tenant.
+
+**Write SLOs against user impact.** "99.5% of requests return a schema-valid response within 8 seconds" is better than "the API is up". Track error budgets and alert on burn rate (how fast the budget is being consumed over short and long windows), which catches both sharp outages and slow leaks without paging on every blip.
+
+**Alerting and dashboards.** Page on symptoms users feel (SLO burn, fallback stuck on, cost per minute far above forecast). Send causes (cache hit rate drop, one tool's error rate) to dashboards and tickets. Every page needs an owner and a runbook link.
+
+**Drift and behavioural regression.** Quality can change without a deploy: the input mix shifts, a retrieval index goes stale, or a provider-side model alias moves. Detect drift by watching distributions, not only averages: output length, refusal rate, tool-call rate per run, format-violation rate, judge scores by segment. After any model update (yours or an alias change), compare these distributions against the previous baseline for a defined window.
+
+**Anomalous usage.** Sudden token spikes from one tenant or key, unusual hours, or very long outputs can mean abuse, a looping agent, or leaked credentials. Alert on per-tenant deviations from their own baseline, not only on global totals.`,
+        example: `SLO set for a contract-summary API:
+
+\`\`\`yaml
+slis:
+  availability: success / (total - client_errors)
+  ttft_p95: time to first token, streamed responses
+  valid_output: share of responses passing schema + citation check
+  quality_sampled: judge-scored faithfulness on 2% sample (calibrated judge)
+  refusal_rate: stop_reason == refusal / total
+  cost_per_success: cost / responses passing valid_output
+slos:
+  availability: 99.5% / 28d
+  valid_output: 99.0% / 28d
+  quality_sampled: mean >= 4.2 / 7d
+alerts:
+  page:   valid_output burn rate > 14x over 1h AND > 6x over 6h
+  page:   cost per minute > 3x forecast for 15m
+  ticket: refusal_rate > 2x 7d baseline for 2h
+  ticket: tenant tokens/hour > 5x own 14d baseline
+\`\`\`
+
+After a model alias moved, availability stayed at 99.9% but \`valid_output\` burned budget at 9x for two hours: the new model wrapped JSON in prose on 3% of requests. The burn-rate alert paged; the runbook pinned the previous snapshot.`,
+        mistake: `**Mistake:** using availability and latency as the only SLOs for an LLM feature.
+
+**Why it is tempting:** those SLIs are standard, easy to collect, and already wired into existing dashboards.
+
+**How to recognise it:** incidents are first reported by users or support, not alerts; dashboards stay green during quality regressions; nobody notices drift after model updates.
+
+**Fix:** add quality SLIs (validity, sampled judge score, task success, refusal rate), monitor distributions and segments, alert on SLO burn rate, and run a baseline comparison window after every model change.`,
+        keyPoints: [
+          'LLM SLIs need three layers: service health, quality, and cost/usage.',
+          'A successful, fast response can still be wrong; measure validity and sampled quality.',
+          'Alert on error-budget burn rate; page on user-visible symptoms, ticket the causes.',
+          'Detect drift through distributions and segments, especially after model updates.',
+          'Flag anomalous usage against each tenant\'s own baseline.',
+        ],
+        check: {
+          id: 'ccdvp-3.2-k',
+          stem: 'A team\'s dashboards stayed green while customers complained for three days that a summariser had started omitting key figures. Which addition would most likely have caught this?',
+          options: [
+            { id: 'a', text: 'A tighter p95 latency SLO with paging at a lower threshold than before.' },
+            { id: 'b', text: 'Alerting on any HTTP 5xx error from the model provider or from the summariser\'s own service.' },
+            { id: 'c', text: 'A sampled quality SLI with a burn-rate alert.' },
+            { id: 'd', text: 'A weekly cost report per tenant.' },
+          ],
+          correct: 'c',
+          why: 'The responses were successful and presumably fast, so only a quality measurement (for example, a calibrated judge checking that key figures are present) would reveal the regression, and a burn-rate alert turns it into a timely page. Latency and 5xx alerts measure service health, and a weekly cost report is too slow and measures spend rather than quality.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccdvp-3.3',
+        explanation: `A single trace shows one story. Systemic issues, such as a tool that fails for one tenant, a prompt that loops on one input type, or a cost leak on one route, only appear when you look at many traces together.
+
+**Sampling strategies.** Keeping every trace at full detail is expensive. Common approaches: head sampling (decide at the start, simple but blind to outcome), tail sampling (decide after the trace completes, so you can keep all errors, all slow traces, all guardrail events, and a random share of normal ones), and stratified sampling (fixed quotas per tenant, feature, or model so small segments are not drowned out). For LLM systems, tail sampling that always keeps refusals, fallbacks, retries, long agent runs, and low judge scores is usually the most useful. Record the sampling rate on each kept trace so you can re-weight counts.
+
+**Aggregation.** Turn traces into tables: one row per trace with attributes (tenant, model, prompt version, input type, number of turns, tools called, stop reason, tokens, outcome). Then compute rates and distributions by attribute. Percentiles matter more than means for cost and latency, because a few runaway runs dominate the tail.
+
+**Failure-cohort analysis.** Define a failure cohort (for example, runs that ended without resolution, or with more than 20 turns) and compare it with a success cohort. Which attribute values are over-represented? A tool version present in 70% of failures but 10% of successes is a lead. Then check the effect size and confirm with a targeted replay, because correlation in observational data can mislead (a hard input type may drive both the tool choice and the failure).
+
+**Quantify before acting.** Report the share of traffic affected, the cost or quality impact, and the trend. "Turn counts above 30 occur in 4% of runs but account for 31% of token spend, concentrated in one input type" leads to a decision; "some runs loop" does not.
+
+**From cohort to fix.** Each confirmed cohort becomes an eval case set, a dashboard panel, and, if severe, an alert.`,
+        example: `An IT-helpdesk agent's escalation rate rose from 12% to 19% over two weeks. One week of tail-sampled traces (all escalations kept, 10% of others, weighted):
+
+\`\`\`text
+attribute            escalated cohort   resolved cohort   lift
+tool reset_mfa v3          64%               18%          3.6x
+input: non-English         22%               20%          1.1x
+tenant: acme               15%               14%          1.1x
+turns > 15                 41%                9%          4.6x
+\`\`\`
+
+Walkthrough:
+
+1. \`reset_mfa v3\` and long runs are strongly over-represented; language and tenant are not.
+2. Drilling in: in v3, the tool returns \`{"status":"pending"}\` for slow identity checks, and the agent re-calls it until it escalates. Most long runs are this loop.
+3. Impact: 5.8 points of the 7-point escalation increase and 22% of agent tokens.
+4. Fix: the tool returns a typed \`pending\` with a poll-after hint, and the harness waits instead of the model looping. A replay of 300 affected traces confirms the escalation rate returns to baseline.
+5. The cohort becomes an eval set, and "repeated identical tool call" becomes a tracked metric.`,
+        mistake: `**Mistake:** generalising from a few hand-picked traces, or from head-sampled data that rarely contains the failures.
+
+**Why it is tempting:** reading a trace is concrete, and a vivid failure feels representative.
+
+**How to recognise it:** conclusions with no rates or percentages, no comparison cohort, and fixes that do not move the aggregate metric.
+
+**Fix:** tail-sample to keep failures and anomalies, aggregate into per-trace attribute tables, compare failure and success cohorts, quantify the impact, and confirm causes with targeted replays.`,
+        keyPoints: [
+          'Tail sampling keeps all failures, refusals, fallbacks, and long runs while sampling normal traffic.',
+          'Record sampling rates so aggregated counts can be re-weighted.',
+          'Compare failure and success cohorts to find over-represented attributes, then confirm with replay.',
+          'Use percentiles and shares of spend, not means, for cost and latency tails.',
+          'Quantify affected share and impact before acting; turn each confirmed cohort into evals and monitors.',
+        ],
+        check: {
+          id: 'ccdvp-3.3-k',
+          stem: 'A team head-samples 1% of traces. Rare agent loops costing a lot of money almost never appear in the sample. What should they change first?',
+          options: [
+            { id: 'a', text: 'Raise head sampling to 10% across all routes so more of the loops are captured.' },
+            { id: 'b', text: 'Review a random set of the most recent traces each morning for long-running sessions.' },
+            { id: 'c', text: 'Add a lower iteration cap so loops end sooner and cost less per run.' },
+            { id: 'd', text: 'Tail-sample: keep all long or costly traces plus a share of others.' },
+          ],
+          correct: 'd',
+          why: 'Head sampling decides before the outcome is known, so rare expensive runs are mostly discarded. Tail sampling keeps every trace that matches the anomaly criteria while sampling normal traffic. A higher head rate still misses most loops at ten times the cost, manual review sees too few traces, and a tighter cap hides the cause instead of finding it.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+    ],
+  },
+  // ───────────────────────────── Domain 4 ─────────────────────────────
+  {
+    id: 'ccdvp-d4',
+    exam: 'ccdv-p',
+    domain: 4,
+    title: 'Advanced Debugging and Incident Response',
+    intro: `Domain 4 (10% of scored items) tests how you locate the origin of a failure in a system where the model, the harness, the tools, and the data all interact, and how you run an incident when the problem is quality rather than uptime.
+
+The core skill is **isolation**: holding three of the four parts fixed and varying the fourth until the failure follows one of them. Because model outputs vary between runs, single reproductions prove little; you need repeated runs and rates. Incident items reward mitigation first (stop the harm, often by rolling back a version), then diagnosis, and finally learning loops that make the same failure detectable and testable next time.`,
+    sources: ['guide-ccdvp', 'api-stop-reasons', 'eval-tests', 'sdk-hooks', 'guard-hallucinations'],
+    notes: [
+      { date: NOTE_DATE, text: 'How refusals surface differs by API version and platform: a dedicated `refusal` stop reason, a refusal written as ordinary text, or a platform-side content filter error. Check current documentation for each route you operate so your classifier counts all three.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvp-4.1',
+        explanation: `When a Claude-powered system misbehaves, the cause sits in one of four places: **model output** (the model reasoned or formatted badly given good inputs), the **agent harness** (loop logic, context assembly, truncation, retries, state handling), **tools** (wrong data, errors, slow or ambiguous responses), or **data** (stale index, bad source documents, missing records). Professional debugging means proving which one, not guessing.
+
+**Isolate by replay.** Capture the exact request the model saw (the assembled context, tool definitions, and parameters). Replay it several times. If the failure reproduces at a high rate, the model is responding to what it received, so inspect that input: was something missing, contradictory, or truncated? If the assembled context differs from what you expected, the harness is the origin.
+
+**Non-determinism.** One good rerun proves nothing. Run the same input 20 or more times and compare failure rates before and after a change. A 30% failure rate that drops to 2% is evidence; a single passing run is not.
+
+**Multi-turn failures.** Many failures start turns before they become visible: an early tool result is misread, a summary drops a constraint, or an instruction is overwritten by later content. Walk the trace backwards from the visible error to the first turn where the state became wrong.
+
+**Multi-agent failures.** Check every handoff: did the worker receive the needed inputs, did it return a typed result, did the coordinator interpret it correctly? Silent empty results are a common origin.
+
+**Refusals as a failure class.** Track refusal rate by route and input type. A spike after a prompt or model change often comes from wording that now reads as risky, or from context the harness injected (for example, untrusted retrieved text). Diagnose the trigger, adjust legitimate prompts, and route true refusals to a safe path; do not retry them elsewhere.
+
+**Retrieval-grounding failures.** Separate "the source was not retrieved" from "the model ignored or misused a retrieved source". The first is a retrieval problem; the second is a generation or prompt problem.`,
+        example: `A procurement agent occasionally approves purchase orders over the department's limit. Investigation log:
+
+\`\`\`text
+1. Replay failing request #4471 x30 with captured context    -> approves 28/30
+2. Inspect captured context: limits tool result present?      -> yes, turn 3
+   ...but context at turn 9 shows tool result replaced by "[cleared]"
+3. Harness config: clear tool results older than 5 turns      -> limit cleared before decision
+4. Replay with limit carried in case-facts block x30          -> approves 0/30
+5. Check other routes using same context policy                -> 2 more affected
+\`\`\`
+
+Walkthrough: the visible failure was a model decision, but the model was reasoning correctly on what it had. The origin was the harness context policy, which cleared the limits tool result before the approval step. The fix moved the department limit into a persistent case-facts block and added a deterministic check in the approval tool that rejects amounts above the limit regardless of the model's decision. Thirty-run replays established both the failure rate and the fix.`,
+        mistake: `**Mistake:** blaming the model and patching the prompt after one reproduction, then declaring it fixed after one passing rerun.
+
+**Why it is tempting:** the bad output came from the model, and a single rerun that passes feels like confirmation.
+
+**How to recognise it:** no captured context, no repeated runs, no failure rate before and after; the bug "comes back" a week later.
+
+**Fix:** capture and replay the exact input many times, compare rates, check whether the harness, a tool, or the data changed what the model saw, and fix at the origin. For rules that must always hold, add deterministic enforcement in code.`,
+        keyPoints: [
+          'Locate the origin among model output, harness, tools, and data by replaying the exact captured input.',
+          'Use repeated runs and failure rates; one passing rerun is not evidence.',
+          'Walk multi-turn traces backwards to the first turn where state went wrong.',
+          'Treat refusals as a tracked failure class with their own triggers and safe path.',
+          'Separate "not retrieved" from "retrieved but misused" in grounding failures.',
+        ],
+        check: {
+          id: 'ccdvp-4.1-k',
+          stem: 'A replay of a failing request with the exact captured context reproduces the bad answer 29 times in 30. The context, however, lacks a policy document the retrieval logs show was retrieved. Where is the origin most likely?',
+          options: [
+            { id: 'a', text: 'In the model, which is ignoring the policy document it received in context.' },
+            { id: 'b', text: 'In the harness step that assembles retrieved passages into the context.' },
+            { id: 'c', text: 'In the retrieval index, which has a stale copy of the policy document stored in it.' },
+            { id: 'd', text: 'In sampling randomness at the default temperature.' },
+          ],
+          correct: 'b',
+          why: 'Retrieval found the document, but it is absent from the context the model actually saw, so something between retrieval and the model call dropped it, which is the harness. The model cannot ignore what it never received, a stale index would not explain a retrieved document going missing, and a 29-of-30 rate rules out random variation.',
+        },
+        related: { architectLessons: ['5.3', '1.1', '5.6'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccdvp-4.2',
+        explanation: `LLM incidents come in two kinds: **outages** (errors, timeouts, rate limits, provider incidents) and **quality regressions** (the system is up but answers are wrong, unsafe, or off-format). The second kind is harder because nothing is "down", and detection often comes from users.
+
+**Triage.** Establish scope and severity fast: which routes, tenants, and features; since when; what changed in that window (prompt version, model snapshot or alias, tool deploy, index rebuild, traffic mix, provider status). A change log keyed by time, together with version attributes on traces, makes this a query rather than a hunt.
+
+**Mitigation before diagnosis.** Stop the harm first. Options, from fastest: roll back the prompt or model version through the gateway; disable a feature flag or tool; switch to a tested fallback route; lower autonomy (require approval for actions that normally run unattended); or degrade gracefully to a templated or human path. Roll back when a recent change is the likely cause, even before you can prove it, if rollback is cheap and safe.
+
+**Communication.** Name an incident lead, post status on a fixed cadence, and tell affected users and internal teams what is happening and what they should do (for example, "verify AI-generated summaries manually until further notice"). For quality incidents, say what may be wrong in outputs already delivered, because those outputs may have been acted on.
+
+**Remediate delivered harm.** Identify affected outputs from traces (by version and time window) and decide whether to correct, notify, or re-run them.
+
+**Learning loops.** The incident is not closed until it is harder to repeat:
+
+- *Regression evals:* add the failing cases (and variations) to the suite that gates releases.
+- *Monitoring coverage:* add the SLI or alert that would have caught it earlier; record time to detect.
+- *Postmortem:* blameless, with timeline, contributing factors (often a missing gate, not one person's error), and owned, dated actions.
+
+Measure the loop: time to detect, time to mitigate, and whether the new eval or alert would have fired on the original incident.`,
+        example: `Incident timeline for a quality regression in a bank's dispute-letter generator:
+
+\`\`\`text
+09:12  Support reports letters citing wrong regulation section
+09:20  Lead assigned; trace query: bad letters all prompt v31 (shipped 08:05)
+09:24  Mitigate: gateway pointer letters.prompt -> v30 (no deploy)
+09:30  Status to ops + compliance: letters 08:05–09:24 may cite wrong section
+09:55  Root cause: v31 example used outdated section; model copied it
+10:40  412 affected letters identified from traces; re-generated with v30, held for review
+next   Eval: 40 cases checking citations against the regulation table (v31 fails 37)
+next   Monitor: citation validator SLI, page at 2% invalid over 30 min
+next   Postmortem: prompt changes lacked a citation-accuracy gate; owner + date set
+\`\`\`
+
+The rollback happened 12 minutes after triage began, before root cause was confirmed, because it was a low-risk pointer switch and v31 was the only change in the window.`,
+        mistake: `**Mistake:** investigating root cause while a quality regression keeps reaching users, and closing the incident once the fix ships.
+
+**Why it is tempting:** engineers want to understand before acting, and a deployed fix feels like the end.
+
+**How to recognise it:** long time-to-mitigate with an obvious recent change; no list of affected outputs; no new eval or alert; the same failure class recurs.
+
+**Fix:** mitigate first (roll back when cheap and plausible), communicate impact on delivered outputs, remediate affected results, then convert the incident into regression evals, monitoring, and a postmortem with owned actions.`,
+        keyPoints: [
+          'Quality regressions are incidents even when every request succeeds.',
+          'Triage against a time-keyed change log: prompt, model, tool, index, traffic, provider.',
+          'Mitigate before diagnosing; a cheap rollback is justified by a plausible recent change.',
+          'Communicate impact on outputs already delivered and remediate them.',
+          'Close the loop with regression evals, new monitoring, and a blameless postmortem with owned actions.',
+        ],
+        check: {
+          id: 'ccdvp-4.2-k',
+          stem: 'Thirty minutes after a prompt change, users report wrong answers. Rolling back is a one-line gateway switch, but the team has not yet proven the prompt is the cause. What should the incident lead do?',
+          options: [
+            { id: 'a', text: 'Roll back now, then continue diagnosis.' },
+            { id: 'b', text: 'Keep the new prompt live until a replay of the reported cases confirms the prompt is responsible.' },
+            { id: 'c', text: 'Switch all traffic to the fallback model, since it was not affected by the prompt change at all.' },
+            { id: 'd', text: 'Post a status update and wait for the postmortem.' },
+          ],
+          correct: 'a',
+          why: 'A recent change is the most plausible cause and the rollback is cheap and safe, so mitigating first limits harm while diagnosis continues. Waiting for proof lets wrong answers keep reaching users, a fallback model still uses the same new prompt, and a status update without mitigation does not reduce harm.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+    ],
+  },
+  // ───────────────────────────── Domain 5 ─────────────────────────────
+  {
+    id: 'ccdvp-d5',
+    exam: 'ccdv-p',
+    domain: 5,
+    title: 'Evaluation Engineering and Quality Assurance',
+    intro: `Domain 5 (12% of scored items) treats evaluation as an engineering system in its own right: suites that gate releases, judges that must be shown to agree with people, and online measurement that tells you whether production quality is actually moving.
+
+The Professional emphasis is on **validity**. An eval that every candidate passes, a judge that agrees with humans barely more than chance, or an A/B metric that does not reflect the task can all produce confident, wrong release decisions. Expect items where the tempting answer makes the gate stricter, the judge bigger, or the metric simpler, and the right answer first establishes that the measurement can be trusted.`,
+    sources: ['guide-ccdvp', 'eval-tests', 'guard-consistency', 'api-batch'],
+    notes: [
+      { date: NOTE_DATE, text: 'When a judge model is upgraded or a model alias moves, judge behaviour can shift. Pin judge model snapshots and treat a judge change like any other release: re-measure agreement on the human-labelled set before it gates anything.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvp-5.1',
+        explanation: `An offline evaluation system answers one question before each release: is this change at least as good as what is in production, on the cases that matter?
+
+**Golden sets** are curated inputs with expected outputs or grading criteria, drawn from real traffic and covering important segments (input types, tenants, languages, edge cases). They should be versioned and owned.
+
+**Regression suites** hold every case that has failed before, especially from incidents. A regression case that once failed must keep passing.
+
+**Behavioural checks** test properties rather than exact answers: the output parses against the schema, cites a source for each claim, refuses a clearly disallowed request, does not call a destructive tool without approval, stays under a length limit. Many are deterministic code checks; they are cheap and should run on every change.
+
+**Retrieval metrics.** For grounded systems, measure retrieval separately from generation: recall@k (was the needed passage retrieved), precision@k (how much of what was retrieved is relevant), and groundedness or faithfulness (is every claim supported by a cited passage). A generation score alone hides which stage regressed.
+
+**CI/CD gates and release criteria.** Define pass criteria per change type before you look at results: for prompt changes, no regression-suite failures and no segment dropping more than a set margin; for model migrations, add behaviour diffs (length, refusal rate, tool-call rate); for agent changes, add task success and cost per task. Because outputs vary, run each case several times or use enough cases that differences are statistically meaningful, and compare against the production baseline on the same run.
+
+**Suite validity over time.**
+
+- *Contamination:* cases leak into prompts or few-shot examples, so the suite measures memorisation. Keep a held-out set that is never used for prompt development.
+- *Saturation:* every candidate scores near 100%, so the suite no longer distinguishes good from better. Add harder cases from recent failures.
+- *Coverage gaps:* production traffic shifts to inputs the suite does not represent. Compare the suite's segment mix with live traffic regularly and refresh it.`,
+        example: `Release gate for a claims-extraction prompt change, run in CI on every pull request that touches \`prompts/claims/\`:
+
+\`\`\`yaml
+suite: claims-extract v9  (golden 800, regression 140, held-out 200)
+runs_per_case: 3
+checks:
+  schema_valid:          must be 100%
+  regression_suite:      0 new failures
+  field_accuracy:        >= baseline - 0.5 pt overall, and per segment
+  segments: [handwritten, multi-page, non-English, amended]
+  abstain_on_missing:    >= 97% (field absent in source -> null, not invented)
+report: diff vs production baseline, same run
+validity:
+  held_out_never_in_prompts: enforced by fixture hash check
+  saturation_alert: candidate and baseline both >= 99% on 3 releases in a row
+  coverage_review: monthly, compare segment mix with last 30 days of traffic
+\`\`\`
+
+A candidate improved overall accuracy by 1.2 points but dropped 3.1 points on handwritten forms. The per-segment criterion blocked the merge.`,
+        mistake: `**Mistake:** treating a high and stable eval score as proof of quality, without checking whether the suite is still valid.
+
+**Why it is tempting:** a green gate on every release looks like success.
+
+**How to recognise it:** every candidate passes; production incidents involve input types not in the suite; suite cases appear in prompt examples; scores are near the ceiling.
+
+**Fix:** keep a held-out set, add incident cases to the regression suite, refresh the golden set against live traffic mix, replace saturated cases with harder ones, and set per-segment release criteria in advance.`,
+        keyPoints: [
+          'Combine golden sets, regression suites, and deterministic behavioural checks.',
+          'Measure retrieval (recall, precision) separately from groundedness and answer quality.',
+          'Set release criteria per change type and per segment before looking at results.',
+          'Account for output variance with repeated runs and same-run baseline comparisons.',
+          'Defend suite validity against contamination, saturation, and coverage gaps.',
+        ],
+        check: {
+          id: 'ccdvp-5.1-k',
+          stem: 'For six releases, every prompt candidate has scored 99–100% on the golden set, yet production complaints about one document type keep rising. What is the most likely problem?',
+          options: [
+            { id: 'a', text: 'The CI gate threshold is too strict, so the suite cannot detect small quality improvements.' },
+            { id: 'b', text: 'Production traffic has more output variance than the CI runs because of different temperatures.' },
+            { id: 'c', text: 'The team needs a larger judge model to score golden-set outputs more strictly.' },
+            { id: 'd', text: 'The suite is saturated and under-covers that document type.' },
+          ],
+          correct: 'd',
+          why: 'Near-perfect scores on every candidate, while one document type degrades in production, is the pattern of a saturated suite with a coverage gap. The fix is harder cases and better segment coverage. A strict threshold would fail candidates, not pass them all, variance would not concentrate on one type, and a bigger judge cannot score cases that are missing.',
+        },
+        related: { architectLessons: ['4.4', '5.5'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccdvp-5.2',
+        explanation: `An LLM-as-judge evaluator is a model that scores or compares outputs. It makes evaluation scalable, but it is a measuring instrument, and an instrument must be calibrated before you trust its readings.
+
+**Calibrate against human labels.** Build a set of outputs labelled by qualified people (a few hundred items across segments, including hard cases). Run the judge on the same items and measure agreement: percentage agreement, and a chance-corrected statistic such as Cohen's kappa for categorical labels or a rank correlation for scores. Compare with **inter-rater reliability** between the humans themselves; a judge cannot be held to a higher standard than people achieve, and low human agreement means the rubric is unclear.
+
+**Rubric design.** Specific, observable criteria beat general ones. "Does every numeric claim match the source table?" is judgeable; "Is the answer high quality?" is not. Prefer small scales or binary checks per criterion, require the judge to cite evidence before its verdict, and include anchored examples for each score level.
+
+**Bias and position effects.** Known judge biases include favouring the first (or second) response in a pair, favouring longer or more confident answers, and favouring output in its own style. Controls: randomise or swap order and average, normalise or cap length where length is not the criterion, and test for self-preference when the judge and the generator share a model family.
+
+**Judge drift across model versions.** Upgrading the judge model, or an alias silently moving, changes its verdicts. Pin the judge snapshot, keep the human-labelled set as a fixed reference, and re-measure agreement whenever the judge, rubric, or prompt changes. Treat a judge change as a release.
+
+**Gating authority.** Only a judge with acceptable measured agreement (set the bar in advance, per segment) should gate releases. Until then, run it in reporting mode. Periodically sample production verdicts for fresh human labelling to catch slow drift.`,
+        example: `A team upgraded the judge model behind its faithfulness gate. Agreement on the 400-item human-labelled set:
+
+\`\`\`text
+                     old judge   new judge   human-human
+agreement               88%         79%          91%
+Cohen's kappa           0.74        0.55         0.81
+'faithful' rate (all)   61%         74%           --
+by segment:
+  tables                0.71        0.38
+  short answers         0.77        0.72
+\`\`\`
+
+Walkthrough:
+
+1. The new judge marks far more outputs as faithful, and agreement fell, worst on tables. It became more lenient, not more accurate.
+2. Gating authority returns to the old pinned judge while the new one runs in report-only mode.
+3. Errors on tables show the new judge accepts rounded figures as matches. The rubric adds an explicit criterion: "Numbers must match the source to the stated precision", with an anchored example.
+4. Re-measured kappa on tables rises to 0.70; overall 0.76. The new judge takes over gating only after meeting the pre-set bar (kappa >= 0.70 per segment).`,
+        mistake: `**Mistake:** assuming a newer or larger judge model is automatically a better judge, and letting it gate releases immediately.
+
+**Why it is tempting:** stronger models usually perform better on general tasks.
+
+**How to recognise it:** no agreement measurement against human labels after the switch; pass rates jump without any product change; disagreements cluster in one segment.
+
+**Fix:** pin the judge, measure agreement and chance-corrected statistics against a fixed human-labelled set (with human-human reliability as the ceiling), fix rubric gaps, control for position and length bias, and grant gating authority only after the bar is met.`,
+        keyPoints: [
+          'A judge is a measuring instrument; calibrate it against human labels before trusting it.',
+          'Use chance-corrected agreement and compare with human-human reliability.',
+          'Write specific, observable rubric criteria with anchored examples and evidence-first verdicts.',
+          'Control position, length, and self-preference bias.',
+          'Pin judge snapshots; re-measure agreement on any judge, rubric, or prompt change before it gates.',
+        ],
+        check: {
+          id: 'ccdvp-5.2-k',
+          stem: 'Human raters agree with each other 68% of the time on a "helpfulness" rubric. The judge agrees with them 64% of the time. What should the team do first?',
+          options: [
+            { id: 'a', text: 'Swap in a larger judge model so that its agreement with the human raters exceeds 68%.' },
+            { id: 'b', text: 'Give the judge gating authority, because it is close to the human ceiling.' },
+            { id: 'c', text: 'Rewrite the rubric into specific, observable criteria and relabel.' },
+            { id: 'd', text: 'Average three judge runs per item.' },
+          ],
+          correct: 'c',
+          why: 'Low human-human agreement shows the rubric itself is ambiguous, so neither people nor the judge can measure it reliably. Making criteria specific and relabelling raises the ceiling. A larger judge cannot exceed an unclear standard meaningfully, near-ceiling agreement on a weak rubric does not justify gating, and averaging runs reduces noise but not ambiguity.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccdvp-5.3',
+        explanation: `Offline evals predict quality; online measurement observes it. Production traffic contains inputs no golden set anticipated, and users react to outputs in ways that reveal value.
+
+**Live-traffic sampling.** Score a sample of production outputs continuously with calibrated judges and deterministic checks. Stratify by segment so small but important groups (a regulated product line, a low-volume language) get enough samples. Respect privacy rules: sampling for evaluation is still processing user content, so apply the same redaction and retention policy as your traces.
+
+**A/B testing.** Randomly assign users or sessions (not individual requests, if conversations span turns) to control and treatment. Decide the primary metric, guardrail metrics (cost, latency, refusal rate, complaint rate), sample size, and duration in advance. Run long enough to cover weekly patterns, and do not stop early because a dashboard looks good on day two. Shadow mode (run the candidate on real inputs without showing users) is a cheaper first step that measures behaviour diffs and cost but not user response.
+
+**Feedback loops.** Explicit feedback (thumbs, ratings) is sparse and biased toward strong reactions. Implicit signals (edit distance between the draft and what the user sent, copy or accept actions, retries, escalation to a human, ticket reopen) are denser. Route negative feedback into a review queue whose labels feed the golden set and judge calibration.
+
+**Match the metric to the task.**
+
+- *Extraction:* field-level accuracy against downstream-confirmed values, null-when-absent rate, schema validity.
+- *Generation:* acceptance or edit distance, judge-scored rubric criteria, complaint rate.
+- *Agentic:* task completion verified by the end state (ticket resolved, PR merged and not reverted), turns and cost per completed task, escalation rate.
+- *Retrieval-grounded:* citation validity, groundedness on sampled outputs, "answer not found" rate, and user follow-up questions that indicate a miss.
+
+A single global satisfaction score averages away the signal; pick the metric that would move if the task got better.`,
+        example: `A/B plan for a new reply-drafting prompt in a support tool:
+
+\`\`\`text
+unit:        agent (support staff member), 50/50, stratified by team
+primary:     median edit distance between draft and sent reply (lower is better)
+secondary:   draft acceptance rate; time to send
+guardrails:  refusal rate, cost per draft, customer reopen rate within 7 days
+power:       detect 8% change in primary at 80% power -> 14 days, ~42k drafts
+stop rules:  stop early only if a guardrail breaches its limit
+\`\`\`
+
+Results at day 14: edit distance down 11% (confidence interval excludes zero), acceptance up 4 points, cost per draft up 6% (within limit), reopen rate unchanged. Segment check: the billing team improved most; the technical team showed no change, so their cases are added to the golden set for the next iteration.`,
+        mistake: `**Mistake:** using thumbs-up rate as the single online metric for every feature, and calling A/B tests early when the line looks good.
+
+**Why it is tempting:** thumbs are easy to collect and easy to chart, and early wins feel decisive.
+
+**How to recognise it:** very low feedback volume, results that reverse after more data, and metrics that would not change if the task got better (for example, satisfaction on an extraction pipeline nobody sees).
+
+**Fix:** choose task-matched metrics, including implicit signals, pre-register primary and guardrail metrics and duration, randomise at the right unit, and stratify samples so key segments are measurable.`,
+        keyPoints: [
+          'Sample live outputs continuously with calibrated judges and checks, stratified by segment.',
+          'Pre-register primary metric, guardrails, unit of randomisation, sample size, and duration for A/B tests.',
+          'Implicit feedback (edits, retries, escalations) is denser than explicit ratings.',
+          'Match the metric to the task: extraction, generation, agentic, or retrieval-grounded.',
+          'Shadow mode measures behaviour and cost without user exposure, but not user response.',
+        ],
+        check: {
+          id: 'ccdvp-5.3-k',
+          stem: 'A team wants an online quality metric for an agent that resolves IT tickets by running tools. Which metric best reflects whether the agent is doing its job?',
+          options: [
+            { id: 'a', text: 'Average thumbs-up rating on the agent\'s final message, collected from requesters.' },
+            { id: 'b', text: 'Share of tickets resolved and not reopened within seven days.' },
+            { id: 'c', text: 'Judge-scored fluency of the closing message.' },
+            { id: 'd', text: 'Average number of tool calls the agent makes per ticket, with fewer calls counted as better.' },
+          ],
+          correct: 'b',
+          why: 'For an agentic task, the end state is what matters: a ticket that stays resolved shows the agent actually fixed the problem. Thumbs ratings are sparse and biased, fluency measures the message rather than the outcome, and fewer tool calls can mean the agent gave up early.',
+        },
+        related: { architectLessons: ['5.5'], devLessons: ['dev-evals'] },
+      },
+    ],
+  },
+  // ───────────────────────────── Domain 6 ─────────────────────────────
+  {
+    id: 'ccdvp-d6',
+    exam: 'ccdv-p',
+    domain: 6,
+    title: 'Cost and Latency Optimization at Scale',
+    intro: `Domain 6 (8% of scored items) is about spending and waiting less without losing quality, across a fleet of applications and tenants.
+
+Cost and latency items are decided by data in the stem: token breakdowns, cache read and write counts, the share of traffic that needs real-time answers, where time goes in a request. The tempting answer is often "use a smaller model everywhere" or "turn on streaming"; the right answer usually targets the specific component that dominates, and protects quality with an evaluation step. Know the difference between time to first token and total latency, and between cost per request and cost per successful task.`,
+    sources: ['guide-ccdvp', 'api-prompt-caching', 'api-batch', 'api-models', 'api-streaming', 'api-extended-thinking', 'api-token-counting'],
+    notes: [
+      { date: NOTE_DATE, text: 'Pricing details move: cache writes have cost more than base input and cache reads much less, with a short default cache lifetime and an optional longer one at a higher write price; batch processing has been priced at about half of standard. Check current pricing for each model and platform before building a cost model, and keep prices in a versioned table rather than in code.' },
+      { date: NOTE_DATE, text: 'The effort parameter and extended thinking budgets differ by model generation (some newer models use adaptive thinking). Confirm which controls your model supports and how they affect output tokens before tuning latency with them.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvp-6.1',
+        explanation: `At fleet scale, cost is driven by a few levers: which model handles each request, how many tokens go in and out, how many input tokens are served from cache, and whether work runs in real time or in batches.
+
+**Cost modelling and forecasting.** Build cost from usage data: requests per segment times tokens per request (input, cached input, cache writes, output) times price per token, for each model. Forecast from expected traffic growth and planned changes (a longer system prompt, a new agentic feature with more turns). Track cost per successful task, not only per request; a cheaper model that fails more often can cost more per success once retries and human handling are included.
+
+**Model routing and cascades.** Not every request needs the most capable model. A **router** classifies requests (by type, complexity, or tenant tier) and sends each to an appropriate model. A **cascade** tries a smaller, faster model first and escalates to a larger one when a check fails (low confidence derived from validation, schema failure, a judge flag). Cascades pay off when most requests succeed at the first tier and the escalation check is reliable; they cost more when escalation is frequent, because escalated requests pay twice. Validate each routing change against the eval suite per segment.
+
+**Caching strategy and diagnostics.** Put stable content (tools, system prompt, reference documents, few-shot examples) first and variable content last, with cache breakpoints after the stable part. Diagnose with usage fields: high cache writes and low reads mean the prefix is changing or traffic is too sparse for the cache lifetime. Look for timestamps, per-user IDs, or reordered tools in the prefix.
+
+**Batch versus real-time economics.** Work that can wait hours belongs in batch processing at a discount. Moving even 30% of volume from real-time to batch can change both cost and peak capacity needs.
+
+**Per-tenant budget enforcement.** Attribute usage to tenants and enforce budgets in the gateway: soft limits that alert, hard limits that throttle, route to a cheaper tier, or require approval. Without enforcement, one tenant's runaway agent becomes everyone's bill.`,
+        example: `Monthly cost review for a document-processing platform:
+
+\`\`\`text
+route            req/mo   in_tok   cache_read  out_tok  model   cost share  success
+classify         2.1M      1.2k       0%        20     large      34%       99.2%
+extract          0.9M      6.5k      71%       600     large      41%       96.5%
+weekly-digest    0.2M     18.0k       0%      1,500    large      22%       99.0%
+other               --       --        --        --      --        3%         --
+\`\`\`
+
+Walkthrough:
+
+1. \`classify\` is a simple task on the largest model and a third of spend. An eval shows the smallest model scores 98.9% on it; route it there, cutting that line by most of its cost.
+2. \`weekly-digest\` is not time-sensitive: move it to batch processing.
+3. \`extract\` is already well cached; a cascade (small model first, escalate on schema or cross-field validation failure) is tested. Escalation rate is 41%, so the cascade would cost more per success; the team keeps the large model here.
+4. Per-tenant budgets are added after one tenant's reprocessing job produced 18% of last month's extract volume.`,
+        mistake: `**Mistake:** applying one cost tactic everywhere, such as moving all traffic to the smallest model or putting a cascade in front of every route.
+
+**Why it is tempting:** smaller models and cascades are well-known ways to cut cost, and a single policy is easy to roll out.
+
+**How to recognise it:** no per-route breakdown, no cost per successful task, cascades with high escalation rates, and quality drops on complex segments.
+
+**Fix:** break cost down by route and token type, target the routes that dominate spend, validate each routing change on evals per segment, use cascades only where first-tier success is high, and move non-urgent work to batch.`,
+        keyPoints: [
+          'Model cost by route and token type (input, cache read, cache write, output), and track cost per successful task.',
+          'Route simple tasks to smaller models after eval confirms quality per segment.',
+          'Cascades pay off only when most requests succeed at the first tier and escalation checks are reliable.',
+          'High cache writes with low reads mean the prefix is changing or traffic is too sparse.',
+          'Enforce per-tenant budgets in the gateway with alerting and throttling.',
+        ],
+        check: {
+          id: 'ccdvp-6.1-k',
+          stem: 'A route shows cache-write tokens on nearly every request and almost no cache reads, although every request uses the same 12,000-token system prompt. What is the most likely cause?',
+          options: [
+            { id: 'a', text: 'Something before the breakpoint changes each request.' },
+            { id: 'b', text: 'The system prompt is too long to be cached by the API, so every request pays to write it again.' },
+            { id: 'c', text: 'The route uses streaming, which disables caching on the response tokens of each request.' },
+            { id: 'd', text: 'Traffic is too heavy for the cache.' },
+          ],
+          correct: 'a',
+          why: 'Writes on every request with no reads means the cached prefix is never identical twice, typically because a timestamp, request ID, or user value sits before the cache breakpoint, or tools are reordered. A long prompt is cacheable, streaming does not prevent prompt caching, and heavy traffic increases cache hits rather than preventing them.',
+        },
+        related: { architectLessons: ['4.5'], devLessons: ['dev-cost', 'dev-model-selection'] },
+      },
+      {
+        id: 'ccdvp-6.2',
+        explanation: `Latency work starts with a profile: where does the time go between the user's action and a usable result? Without it, teams tune the wrong component.
+
+**Time to first token versus total latency.** Time to first token (TTFT) is how long before output starts; it is driven by input processing (prompt length, cache hits), queueing, and any thinking before visible output. Total latency adds output generation, roughly proportional to output tokens, plus every tool round trip in an agent loop. A chat interface cares most about TTFT; a backend pipeline that needs the whole JSON result cares about total latency.
+
+**Streaming** improves perceived latency for people reading output as it appears. It does not reduce total latency and does nothing for a caller that must wait for the complete response (a parser, a downstream service).
+
+**Cache checkpointing.** Caching long, stable prefixes reduces TTFT because cached input is processed faster. Place breakpoints after the stable part (tools, system prompt, documents), and in multi-turn conversations move the breakpoint forward so earlier turns are reused.
+
+**Parallel tool execution.** When the model requests several independent tools in one turn, run them concurrently in the harness and return all results in one message. A turn with three 800 ms tool calls takes about 800 ms instead of 2.4 seconds. Designing tools so the model can request independent lookups together helps.
+
+**Output length.** Output tokens usually dominate total latency. Ask for shorter formats, cap \`max_tokens\` sensibly, and avoid restating input.
+
+**Effort and thinking.** Higher effort or larger thinking budgets improve hard reasoning but add tokens, which adds time (often before the first visible token). Tune effort per route on evals: lower it where quality holds, keep it where accuracy needs it.
+
+**Model choice and agent turns.** Smaller models are faster per token. In agents, the number of turns matters most: fewer, better-designed tools that return exactly what is needed cut round trips.
+
+Always state the target ("p95 TTFT under 1.5 s for chat"; "p95 total under 10 s for extraction") and verify that a change moves the targeted metric without hurting quality.`,
+        example: `An extraction API must return complete JSON in under 6 seconds at p95. Current profile (p95, ms):
+
+\`\`\`text
+queue wait           120
+input processing   1,400   (14k-token prompt, cache_read 0%)
+thinking           1,900   (effort: high)
+output generation  4,100   (~900 output tokens, includes restated input text)
+tool round trips   2,600   (3 lookups run sequentially)
+total             10,120
+\`\`\`
+
+Walkthrough:
+
+1. Streaming would not help; the caller parses the full JSON.
+2. Output: remove restated text from the schema, cutting output to about 350 tokens (-2,500 ms).
+3. Tools: run the three independent lookups in parallel (-1,700 ms).
+4. Input: the 12k-token instructions and schema are stable; cache them (-1,000 ms on TTFT).
+5. Effort: evals show medium effort keeps accuracy within 0.3 points (-1,100 ms).
+6. New p95 is about 3.8 s. Each change was checked on the eval suite before rollout.`,
+        mistake: `**Mistake:** enabling streaming to meet a latency target for a backend consumer that needs the complete response.
+
+**Why it is tempting:** streaming is the best-known latency feature, and first tokens arrive sooner.
+
+**How to recognise it:** the consumer still waits for the end of the stream; total latency is unchanged; the profile shows output generation or sequential tool calls dominate.
+
+**Fix:** profile first, then cut what dominates: output length, sequential tool calls, uncached long prefixes, or unnecessary effort. Use streaming where a person reads output as it arrives.`,
+        keyPoints: [
+          'Profile first: queueing, input processing, thinking, output generation, and tool round trips.',
+          'TTFT and total latency are different targets; streaming helps perceived TTFT, not total time.',
+          'Output tokens usually dominate total latency; shorten formats and cap length.',
+          'Run independent tool calls in parallel; cache long stable prefixes to cut TTFT.',
+          'Tune effort per route on evals: lower it where quality holds.',
+        ],
+        check: {
+          id: 'ccdvp-6.2-k',
+          stem: 'A chat assistant meets its total-latency target, but users complain it feels slow before any text appears. The 20,000-token system prompt never hits the cache. What should the team do first?',
+          options: [
+            { id: 'a', text: 'Lower max_tokens so replies are shorter.' },
+            { id: 'b', text: 'Switch to a smaller model for every request to speed up generation, regardless of quality.' },
+            { id: 'c', text: 'Run the assistant\'s tool calls in parallel within each turn of the conversation.' },
+            { id: 'd', text: 'Make the system prompt a stable, cached prefix.' },
+          ],
+          correct: 'd',
+          why: 'The complaint is about time before the first token, and an uncached 20,000-token prefix is processed in full on every request. Caching it cuts that time directly. Shorter replies reduce total time but not the wait before text appears, a blanket model switch risks quality, and parallel tools help only if tool calls are the delay.',
+        },
+        related: { devLessons: ['dev-api-access', 'dev-prompts-thinking', 'dev-cost'] },
+      },
+    ],
+  },
   // @@NEXT_DOMAIN@@
 ];
