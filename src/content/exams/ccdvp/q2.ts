@@ -1,0 +1,247 @@
+import type { Question } from '../../types';
+
+// CCDV-P practice items for Domain 3 (Observability and Production Monitoring),
+// Domain 4 (Advanced Debugging and Incident Response) and Domain 5 (Evaluation Engineering
+// and Quality Assurance). Original, app-authored scenarios; not drawn from any exam bank.
+
+export const questions: Question[] = [
+  // ---------------- Domain 3.1 Telemetry and Instrumentation ----------------
+  {
+    id: 'ccdvp-agent-loop-spans-v1',
+    familyId: 'ccdvp-agent-loop-spans',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A claims-processing agent built on the Agent SDK runs a loop of 3–15 model calls per claim, calling a policy-lookup MCP server and an internal fraud-score API. Today each run writes one log line at the end with total tokens and wall-clock time. Over two weeks p95 run time rose from 40 s to 95 s. The platform team cannot tell whether the extra time comes from more loop iterations, slower model responses, or slower tools, and the fraud-score service is owned by another team that will only act on evidence showing its own latency. Which instrumentation change best supports this diagnosis and future ones?
+
+Select ONE.`,
+    options: [
+      { id: 'a', text: 'Keep one span per run but add totals for model time, tool time and iteration count, computed when the run finishes.', correct: false,
+        assumption: 'Aggregated totals on a single span are enough to attribute latency to a component.',
+        refutingFact: 'The fraud-score team will only act on evidence of its own latency, and totals cannot show which individual calls were slow or how they nest in the loop.',
+        consequence: 'The team learns that tool time grew but cannot show which tool, which call, or whether retries inside one iteration caused it.',
+        wouldBeRightIf: 'The agent made exactly one model call and one tool call per run, so totals and per-call timings were the same thing.' },
+      { id: 'b', text: 'Emit one root span per run with a child span per model call and per tool execution, all sharing a single trace ID.', correct: true,
+        whyItWorks: 'Parent-child spans show each iteration, each model call (with model ID, token usage, stop_reason) and each tool call (with tool name, tool_use_id, duration, error flag), so latency can be attributed per component and handed to the owning team.',
+        supportingClue: 'The question is whether more iterations, slower model calls or slower tools explain the p95 growth, and another team needs evidence about its own service.' },
+      { id: 'c', text: 'Start a separate trace for every tool call so each tool service can be monitored independently of the agent.', correct: false,
+        assumption: 'Per-tool traces are the cleanest way to give each service owner its own latency view.',
+        refutingFact: 'Separate traces break the link to the run and the loop iteration, so the team still cannot tell whether iteration count or tool latency drove run time.',
+        consequence: 'Tool dashboards look fine in isolation while the cause of slow runs, such as extra iterations, stays invisible.',
+        wouldBeRightIf: 'Only the tool owners needed standalone service metrics and no one needed to explain end-to-end agent latency.' },
+      { id: 'd', text: 'Turn on debug logging of full request and response bodies and rebuild each run timeline from log timestamps.', correct: false,
+        assumption: 'Complete payload logs contain everything needed to reconstruct timing.',
+        refutingFact: 'The problem is attribution of time across nested calls, which needs structured timing relationships, not content; claims data also makes full-body logging a privacy risk.',
+        consequence: 'Large volumes of sensitive content are stored and engineers still hand-stitch timelines from loosely ordered log lines.',
+        wouldBeRightIf: 'The team were debugging wrong answers in a single run on a non-production system, where content mattered more than timing.' },
+    ],
+    decidingClue: 'Latency must be attributed across nested model and tool calls within a loop, and handed to a separate tool owner as evidence.',
+    explanation: 'Agent loops need a trace tree: a root span for the run and child spans for each model call and tool execution. That structure shows whether time comes from extra iterations, model latency or a specific tool, which aggregated totals or disconnected traces cannot do.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'sdk-overview', 'app-authored'],
+  },
+  {
+    id: 'ccdvp-zdr-content-capture-v1',
+    familyId: 'ccdvp-zdr-content-capture',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A health insurer runs a member-benefits assistant on the Claude API under a zero-data-retention arrangement. Its compliance policy says member health information must not be sent to third-party vendors and must not be kept anywhere longer than 30 days. Engineers currently trace the service through a third-party SaaS APM tool, and they say they cannot debug wrong answers without seeing some conversation content. The security team will accept content capture only if it is limited, access-controlled and switched on deliberately. Which TWO telemetry decisions meet both the debugging need and the policy?
+
+Select TWO.`,
+    options: [
+      { id: 'a', text: 'Capture full prompts and completions in the SaaS APM, since the ZDR arrangement already covers conversation retention.', correct: false,
+        assumption: 'Zero data retention with the model provider also covers the company’s own telemetry pipeline.',
+        refutingFact: 'ZDR governs what the provider retains; the policy separately forbids sending member health information to third-party vendors such as the SaaS APM.',
+        consequence: 'Health information lands in a vendor system outside the policy, creating a compliance breach the ZDR arrangement does nothing to prevent.',
+        wouldBeRightIf: 'The APM were self-hosted inside the insurer’s environment with a 30-day retention limit and access controls.' },
+      { id: 'b', text: 'Send only metadata to the SaaS APM: token counts, stop_reason, model ID, tool names, latency and content hashes.', correct: true,
+        whyItWorks: 'Structural metadata supports most operational debugging (where time goes, which tools failed, how calls ended) without sending health information to the vendor, and hashes let engineers correlate repeated inputs.',
+        supportingClue: 'Member health information must not be sent to third-party vendors, and the APM is a third-party SaaS tool.' },
+      { id: 'c', text: 'Disable tracing for the assistant completely, because any span attribute might in principle contain health data.', correct: false,
+        assumption: 'The only safe telemetry under a strict privacy policy is none.',
+        refutingFact: 'Engineers must still debug the service, and metadata such as token counts and stop reasons carries no member health information.',
+        consequence: 'Incidents become guesswork, mean time to resolution grows, and the team loses latency and cost visibility as well.',
+        wouldBeRightIf: 'The service were a short-lived pilot with no production users and no reliability commitments.' },
+      { id: 'd', text: 'Record redacted content for a small sample in an in-house store with 30-day expiry, enabled per investigation by on-call.', correct: true,
+        whyItWorks: 'Content stays inside the company, is redacted, expires within the policy limit, and is captured only when deliberately enabled by an authorised role, which gives engineers the examples they need for wrong-answer debugging.',
+        supportingClue: 'Security accepts content capture only if it is limited, access-controlled and switched on deliberately, and nothing may be kept beyond 30 days.' },
+      { id: 'e', text: 'Have Claude write a summary of each conversation with health details removed and keep that as the only debug record.', correct: false,
+        assumption: 'A model-written summary is a faithful, privacy-safe substitute for the content needed to debug.',
+        refutingFact: 'Wrong-answer debugging needs the actual inputs and outputs; a summary can drop the detail that caused the error and may still leak health data.',
+        consequence: 'Engineers debug from paraphrases that hide the failing wording, and leakage risk remains because the summariser is itself probabilistic.',
+        wouldBeRightIf: 'The goal were trend reporting on conversation topics rather than reproducing specific wrong answers.' },
+    ],
+    decidingClue: 'Health information may not go to third-party vendors or be kept over 30 days, yet engineers need some content to debug.',
+    explanation: 'Split telemetry by sensitivity: metadata flows to the external APM, while content capture is redacted, sampled, time-limited and kept in-house behind deliberate enablement. A provider ZDR arrangement does not cover your own logging pipeline, and switching telemetry off entirely trades a privacy problem for an operability one.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'app-authored'],
+  },
+  {
+    id: 'ccdvp-cache-prefix-hash-v1',
+    familyId: 'ccdvp-cache-prefix-hash',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A support copilot uses prompt caching on a long system prompt and a 60-tool definition list. A cost dashboard built from the API usage fields shows:
+
+\`\`\`
+              cache_read share   cache_creation tokens/req
+Mon (v4.11)        86%                  1,900
+Wed (v4.12)         4%                 41,300
+\`\`\`
+
+Release v4.12 touched about 40 files across three services that each contribute parts of the prompt (tool registry, policy text, tenant settings). Traffic volume and pattern did not change. The team wants to find the cause quickly and catch the same class of regression automatically in future. Which instrumentation addition best serves both goals?
+
+Select ONE.`,
+    options: [
+      { id: 'a', text: 'Alert when the per-minute cache hit ratio falls below a set threshold so the team hears about every drop quickly.', correct: false,
+        assumption: 'The gap is detection speed rather than knowing which part of the prompt changed.',
+        refutingFact: 'The drop was already seen on the dashboard; the open question is which of three services broke the cached prefix in a 40-file release.',
+        consequence: 'Future drops page someone sooner, but each one still needs a manual hunt through every prompt contributor.',
+        wouldBeRightIf: 'The team already knew which component caused breaks and only lacked timely notification.' },
+      { id: 'b', text: 'Record a hash of each cacheable segment (tools, system, early messages) per call beside cache token counts.', correct: true,
+        whyItWorks: 'When cache reads collapse, the segment whose hash starts varying between requests identifies the contributor that broke the prefix, and a check on hash churn catches the same regression automatically.',
+        supportingClue: 'Cache writes rose about twentyfold per request with unchanged traffic, which points to the prefix changing between calls, and three services each contribute part of it.' },
+      { id: 'c', text: 'Attach the full rendered system prompt to every span so engineers can diff any two requests by hand.', correct: false,
+        assumption: 'Storing the whole prompt is the most complete way to see what changed.',
+        refutingFact: 'Tenant settings make the content sensitive and large, and manual diffing does not provide the automatic detection the team asked for.',
+        consequence: 'Span storage balloons, sensitive tenant text is retained, and future regressions still depend on someone diffing by hand.',
+        wouldBeRightIf: 'This were a single-tenant internal tool in a short debugging session where content capture was approved.' },
+      { id: 'd', text: 'Switch the cache to the longer time-to-live so cached prefixes survive gaps between bursts of traffic.', correct: false,
+        assumption: 'Cache entries are expiring between requests.',
+        refutingFact: 'Traffic did not change and cache writes jumped on almost every request after a release, which indicates a changing prefix, not expiry.',
+        consequence: 'The team pays for longer-lived cache writes that are never read, because each request still writes a new prefix.',
+        wouldBeRightIf: 'Traffic had become sparse, with gaps longer than the default cache lifetime, and the prefix was stable.' },
+    ],
+    decidingClue: 'Cache creation tokens jumped on nearly every request right after a release that touched three prompt-contributing services, with traffic unchanged.',
+    explanation: 'Prompt caching only hits when the prefix is identical, so a sudden write-every-request pattern after a release means something in the prefix now varies. Hashing each cacheable segment per call pinpoints which contributor changed and turns the diagnosis into an automatic check.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'api-prompt-caching'],
+  },
+  {
+    id: 'ccdvp-grounding-trace-v1',
+    familyId: 'ccdvp-grounding-trace',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A bank’s internal policy assistant answers staff questions from a versioned policy index; policies are revised weekly and old versions are archived. The model is instructed to cite sources for each statement. Internal audit now requires that, for any answer given in the past year, the bank can show which policy document version and passage supported each statement. Investigators have found that reproducing old answers is impossible because the index has since changed. Storage is not a constraint, but audit evidence must be factual rather than the model’s own judgment of itself. Which TWO instrumentation decisions meet the audit requirement?
+
+Select TWO.`,
+    options: [
+      { id: 'a', text: 'On the retrieval span, record the document IDs, versions, chunk IDs and rank scores of every chunk sent to the model.', correct: true,
+        whyItWorks: 'It freezes exactly which versioned passages the model saw for that answer, so the evidence survives later changes to the index.',
+        supportingClue: 'Policies change weekly and old answers cannot be reproduced because the index has since changed.' },
+      { id: 'b', text: 'Keep the model’s extended-thinking text for each answer as the authoritative record of why each statement was made.', correct: false,
+        assumption: 'Reasoning text is a reliable account of which sources supported the final answer.',
+        refutingFact: 'Audit needs factual links from statements to source passages; reasoning text is the model’s own narrative and may be summarised or incomplete.',
+        consequence: 'Auditors get prose about the reasoning but no verifiable link between each statement and a specific document version.',
+        wouldBeRightIf: 'The goal were qualitative debugging of how the model approached a question, not audit evidence.' },
+      { id: 'c', text: 'Ask the model to append a self-rated confidence score to each answer and store it in the log as audit evidence.', correct: false,
+        assumption: 'A confidence score demonstrates that an answer was well supported.',
+        refutingFact: 'Audit evidence must be factual rather than the model’s judgment of itself, and a score does not identify any source passage.',
+        consequence: 'Logs contain numbers that auditors cannot verify and that do not answer which document version was used.',
+        wouldBeRightIf: 'The team wanted a rough routing signal for human review rather than provenance evidence.' },
+      { id: 'd', text: 'On the generation span, record each returned citation mapped to its chunk ID, so every statement links to its passage.', correct: true,
+        whyItWorks: 'Mapping citations to the recorded chunk IDs connects each statement to the exact versioned passage that supported it, which is what audit asks for.',
+        supportingClue: 'Audit must see which document version and passage supported each statement, and the model already cites sources per statement.' },
+      { id: 'e', text: 'Log only the question and final answer, then re-run retrieval against the index whenever an auditor asks about one.', correct: false,
+        assumption: 'Retrieval can be repeated later and will return what the model originally saw.',
+        refutingFact: 'Investigators already found that old answers cannot be reproduced because the index has changed since they were given.',
+        consequence: 'Re-run retrieval returns current policy versions, producing evidence that does not match what the model actually used.',
+        wouldBeRightIf: 'The index were immutable and append-only with point-in-time queries, so past retrieval could be replayed exactly.' },
+    ],
+    decidingClue: 'The index changes weekly so past retrieval cannot be replayed, and evidence must be factual rather than self-assessed.',
+    explanation: 'Grounding traceability means capturing what the model was shown (versioned chunk IDs on the retrieval span) and how its output points back to that material (citations mapped to chunks on the generation span). Self-reports and reasoning text are not verifiable evidence, and replaying retrieval against a changed index gives the wrong answer.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'guard-hallucinations', 'app-authored'],
+  },
+  {
+    id: 'ccdvp-structured-log-events-v1',
+    familyId: 'ccdvp-structured-log-events',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `During a postmortem, an SRE needed the hourly count of model refusals per tenant for the previous week, split by prompt version. Four services call Claude and each writes free-text log lines in its own style, for example:
+
+\`\`\`
+WARN model said no for tenant acme (p=v31)
+[gw] Refusal! t=acme
+info: stop=refusal tenant_id=acme prompt v31
+\`\`\`
+
+It took two days of regular expressions to get an approximate answer, and one service never logged the prompt version at all. Leadership wants questions like this answerable in minutes during future incidents. Which change best achieves that?
+
+Select ONE.`,
+    options: [
+      { id: 'a', text: 'Standardise the free-text wording across all four services and publish a shared regex library for incident queries.', correct: false,
+        assumption: 'Consistent wording makes free text reliably queryable.',
+        refutingFact: 'One service never recorded the prompt version, and regex over prose stays fragile whenever any team edits a message.',
+        consequence: 'Queries still break silently on wording drift and some fields remain missing, so answers stay approximate.',
+        wouldBeRightIf: 'The logs were read only by humans scrolling during live debugging, with no need for aggregate queries.' },
+      { id: 'b', text: 'Increase log retention from 7 to 90 days so future investigations have a longer history to search through.', correct: false,
+        assumption: 'The investigation was slow because there was not enough history.',
+        refutingFact: 'The week of data existed; the delay came from inconsistent, unstructured lines and a missing field.',
+        consequence: 'Storage costs rise while every query still needs two days of pattern matching.',
+        wouldBeRightIf: 'The incident had required data older than the current retention window.' },
+      { id: 'c', text: 'Send all four services’ logs to one full-text index so engineers can search refusal keywords faster.', correct: false,
+        assumption: 'Faster keyword search is what makes counts per tenant and version possible.',
+        refutingFact: 'Counting by tenant, hour and prompt version needs typed fields; keyword search over differing phrasing cannot group reliably.',
+        consequence: 'Search returns matches quickly, but grouping and counting still need manual parsing of each format.',
+        wouldBeRightIf: 'The need were to find a few example lines for a known request, not to aggregate across a week.' },
+      { id: 'd', text: 'Have every service emit one event schema: trace ID, tenant, model, prompt version, stop_reason, error class.', correct: true,
+        whyItWorks: 'Typed fields shared across services turn the question into a single group-by query, and a required prompt-version field closes the gap one service left.',
+        supportingClue: 'Four services log in different styles and one omitted prompt version entirely, which is why a simple count took two days.' },
+    ],
+    decidingClue: 'Four services wrote incompatible free text and one omitted a field, so aggregation needed days of regex.',
+    explanation: 'Structured log events with a shared schema make incident questions into queries. Wording conventions, longer retention and faster text search all leave the core problem in place: there are no consistent, typed fields to group and count by.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'api-stop-reasons', 'app-authored'],
+  },
+  {
+    id: 'ccdvp-cost-attribution-v1',
+    familyId: 'ccdvp-cost-attribution',
+    exam: 'ccdv-p',
+    scenario: 'standalone',
+    objective: 'ccdvp-3.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A B2B SaaS product has three Claude features: interactive chat on a larger model, document summaries on a smaller model with heavy prompt caching, and nightly report generation through the Message Batches API. Finance wants monthly cost per tenant and per feature accurate to within 2% so it can set pricing tiers. Today the team divides the provider invoice by each feature’s share of request count. Per-request token use varies more than tenfold between features, and prices differ by model, by cache read versus cache write, and for batch requests. Which instrumentation approach meets finance’s requirement?
+
+Select ONE.`,
+    options: [
+      { id: 'a', text: 'Per call, record model, input, output, cache-write and cache-read tokens, batch flag, tenant and feature.', correct: true,
+        whyItWorks: 'Every price dimension (model, token type, cache read or write, batch) is captured per call with tenant and feature tags, so a versioned price table can compute accurate costs at query time.',
+        supportingClue: 'Prices differ by model, by cache read versus write and for batch, and token use per request varies more than tenfold.' },
+      { id: 'b', text: 'Keep splitting the invoice, but weight features by request share and tenants by their number of active seats.', correct: false,
+        assumption: 'Requests and seats are close enough proxies for token spend.',
+        refutingFact: 'Token use per request varies more than tenfold between features, so request share cannot reach 2% accuracy.',
+        consequence: 'Chat looks cheap and batch looks expensive, or the reverse, and pricing tiers are set on distorted numbers.',
+        wouldBeRightIf: 'All features used one model with similar, uncached, real-time requests of comparable size.' },
+      { id: 'c', text: 'Record total tokens per call with tenant and feature, then multiply by one blended monthly price per token for all.', correct: false,
+        assumption: 'A blended average price is accurate enough when totals are known.',
+        refutingFact: 'Prices differ by model, cache reads versus writes and batch, and features use these in very different proportions.',
+        consequence: 'The cache-heavy summary feature and the discounted batch feature are overcharged in the model, and chat is undercharged.',
+        wouldBeRightIf: 'Every feature used the same model without caching or batch, so one per-token price applied everywhere.' },
+      { id: 'd', text: 'Estimate tokens from prompt and response character counts at the gateway to avoid relying on API usage fields.', correct: false,
+        assumption: 'Character counts convert to tokens accurately enough for billing.',
+        refutingFact: 'Character estimates cannot see cache reads or writes or batch pricing, and conversion ratios vary by content, so 2% is out of reach.',
+        consequence: 'Cost estimates drift with language and content type and ignore caching discounts entirely.',
+        wouldBeRightIf: 'The API did not return usage data and a rough monthly estimate were acceptable.' },
+    ],
+    decidingClue: 'Finance needs 2% accuracy while price varies by model, cache read or write, and batch, and token use varies tenfold.',
+    explanation: 'Accurate cost attribution needs per-call token counts broken out by every price dimension, tagged with the business keys (tenant, feature). Proxies such as request counts, blended prices or character estimates lose exactly the dimensions that drive cost differences between these features.',
+    remediation: { lesson: 'ccdvp-d3', section: 'ccdvp-3.1' },
+    sources: ['guide-ccdvp', 'api-prompt-caching', 'api-batch'],
+  },
+];

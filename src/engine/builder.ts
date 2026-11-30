@@ -28,6 +28,7 @@ export interface Family {
 }
 
 export interface BuiltForm {
+  exam?: import('../content/types').ExamId;
   seed: string;
   scenarios: ScenarioId[];
   questionIds: string[];
@@ -236,4 +237,49 @@ export function recordExposure(exposures: ExposureMap, bank: Question[], questio
     next[q.familyId] = { lastSeen: now, count: (prev?.count ?? 0) + 1 };
   }
   return next;
+}
+
+// ---------------- Domain-weighted builder (CCAO-F, CCDV-F, CCDV-P, CCAR-P) ----------------
+import type { ExamDef } from '../content/types';
+
+/**
+ * Build a form for an exam without a scenario bank: each domain contributes exactly its `formTarget`
+ * families (targets sum to the delivered item count). Never-seen families first, then least recently seen;
+ * one member per family; items and options shuffled with the seed.
+ */
+export function buildWeightedForm(bank: Question[], exposures: ExposureMap, seed: string, exam: ExamDef): BuiltForm {
+  const r = rng(`${exam.id}|${seed}`);
+  const fams = [...familiesOf(bank.filter((q) => q.exam === exam.id)).values()];
+  const rank = new Map(Object.entries(exposures).sort((a, b) => a[1].lastSeen - b[1].lastSeen).map(([id], i) => [id, i]));
+  const cost = (f: Family) => (exposures[f.id] ? 1 + (rank.get(f.id) ?? 0) : 0);
+  const chosen: Family[] = [];
+  const deviations: string[] = [];
+  const domainCounts = {} as Record<DomainId, number>;
+  for (const d of exam.domains) {
+    const inD = r.shuffle(fams.filter((f) => f.domain === (d.n as DomainId)));
+    // spread across objectives: round-robin by objective within equal-cost tiers
+    inD.sort((a, b) => cost(a) - cost(b));
+    const byObj = new Map<string, Family[]>();
+    for (const f of inD) (byObj.get(f.objective) ?? byObj.set(f.objective, []).get(f.objective)!).push(f);
+    const ordered: Family[] = [];
+    const queues = [...byObj.values()];
+    while (queues.some((q) => q.length)) {
+      const minCost = Math.min(...queues.filter((q) => q.length).map((q) => cost(q[0])));
+      for (const q of queues) if (q.length && cost(q[0]) === minCost) ordered.push(q.shift()!);
+    }
+    const take = ordered.slice(0, d.formTarget);
+    if (take.length < d.formTarget) deviations.push(`Domain ${d.n}: only ${take.length} of ${d.formTarget} questions available in the bank`);
+    chosen.push(...take);
+    domainCounts[d.n as DomainId] = take.length;
+  }
+  const questionIds: string[] = [];
+  const optionOrder: Record<string, string[]> = {};
+  let seen = 0;
+  for (const f of r.shuffle(chosen)) {
+    const q = f.members[r.int(f.members.length)];
+    questionIds.push(q.id);
+    optionOrder[q.id] = r.shuffle(q.options.map((o) => o.id));
+    if (exposures[f.id]) seen++;
+  }
+  return { seed, scenarios: [], questionIds, optionOrder, freshCount: questionIds.length - seen, seenCount: seen, deviations, domainCounts };
 }

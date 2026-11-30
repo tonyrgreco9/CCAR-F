@@ -244,6 +244,54 @@ try {
   await page3.close();
   check('no uncaught page errors (desktop)', errors.length === 0, errors.join(' | '));
 
+  // ---------------- other exams (switcher) ----------------
+  const xp = await ctx.newPage();
+  const xerr = [];
+  xp.on('pageerror', (e) => xerr.push(e.message));
+  await xp.goto(BASE);
+  await xp.waitForSelector('.exam-switch select');
+  const opts = await xp.$$eval('.exam-switch option', (os) => os.map((o) => o.textContent));
+  check('exam dropdown lists all five exams in program order', opts.length === 5 && /CCAO-F/.test(opts[0]) && /CCDV-F/.test(opts[1]) && /CCDV-P/.test(opts[2]) && /CCAR-F/.test(opts[3]) && /CCAR-P/.test(opts[4]), opts.join(' | '));
+  for (const code of ['ccao-f', 'ccdv-f', 'ccdv-p', 'ccar-p']) {
+    await xp.selectOption('.exam-switch select', code);
+    await xp.waitForSelector('text=Exam details');
+    const t = await xp.textContent('#main');
+    const sg = await xp.locator('#main a[href^="#/study/"]').count();
+    await xp.goto(BASE + '#/links'); await xp.waitForSelector('.links-page');
+    const vids = await xp.locator('#lg-videos a').count();
+    await xp.goto(BASE + '#/learn'); await xp.waitForSelector('.lesson-list');
+    await xp.locator('.lesson-list a').first().click(); await xp.waitForSelector('.lsec');
+    const secs = await xp.locator('.lsec').count();
+    check(`${code}: overview, study guide, and links with YouTube videos`, /Passing score/.test(t) && sg >= 6 && vids >= 2 && secs >= 2, `study links ${sg}, videos ${vids}, objective sections ${secs}`);
+    await xp.goto(BASE);
+  }
+  await xp.selectOption('.exam-switch select', 'ccdv-p');
+  await xp.goto(BASE + '#/exam');
+  await xp.click('button:has-text("Generate new practice exam")');
+  await xp.waitForSelector('.preview');
+  const pv = (await xp.textContent('.preview')).replace(/\s+/g, ' ');
+  await xp.click('button:has-text("Start this exam")');
+  await xp.waitForSelector('.qv');
+  const xa = await xp.evaluate(() => { const a = window.__ccarf.activeAttempt(); return { n: a.questionIds.length, exam: a.exam }; });
+  check('CCDV-P practice exam has 70 items and the right label', xa.n === 70 && xa.exam === 'ccdv-p' && (await xp.textContent('.exam-title')).includes('CCDV-P'), pv.slice(0, 120));
+  await xp.click('.opt[data-letter="B"] .elim-btn');
+  check('elimination works on another exam', await xp.locator('.opt[data-letter="B"].eliminated').count() === 1);
+  await xp.click('.exam-bar button:has-text("Review & submit")');
+  await xp.click('button:has-text("Submit exam")');
+  await xp.click('button:has-text("Yes, submit exam")');
+  await xp.waitForSelector('.results');
+  const rt = await xp.textContent('.results');
+  check('CCDV-P results show 8 domains and objective table', /\/ 70/.test(rt) && (await xp.locator('.results table >> nth=0').locator('tbody tr').count()) === 8);
+  await xp.click('a:has-text("Review missed questions")');
+  await xp.waitForSelector('.feedback');
+  const rh = await xp.getAttribute('.review-concept a.btn', 'href');
+  check('missed-question review links to the CCDV-P study guide', (rh || '').startsWith('#/study/ccdvp-d'), rh);
+  await xp.selectOption('.exam-switch select', 'ccar-f');
+  await xp.waitForSelector('text=Continue learning');
+  check('switching back to CCAR-F restores its dashboard', true);
+  check('no uncaught page errors (exam switcher)', xerr.length === 0, xerr.join(' | '));
+  await xp.close();
+
   // ---------------- mobile ----------------
   const m = await browser.newContext({ ...devices['iPhone 13'] });
   const mp = await m.newPage();

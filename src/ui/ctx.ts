@@ -1,6 +1,7 @@
 // Global app context: the store singleton and hash router helpers.
 import { Store } from '../engine/store';
 import { QUESTIONS } from '../content';
+import { EXAM_QUESTIONS, EXTRA_EXAMS } from '../content/exams';
 import { scheduleRender } from '@rt/index';
 
 function storage() {
@@ -9,7 +10,7 @@ function storage() {
 
 // `?now=` lets automated tests shift the clock (e.g. to simulate time passing while closed).
 const offset = (() => { try { return Number(new URLSearchParams(location.search).get('clockOffsetMs') ?? 0) || 0; } catch { return 0; } })();
-export const store = new Store({ kv: typeof window !== 'undefined' ? storage() : null, now: () => Date.now() + offset, bank: QUESTIONS });
+export const store = new Store({ kv: typeof window !== 'undefined' ? storage() : null, now: () => Date.now() + offset, bank: [...QUESTIONS, ...EXAM_QUESTIONS], exams: EXTRA_EXAMS });
 store.subscribe(scheduleRender);
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (e) => { if (e.key === null || e.key === 'ccarf-prep') store.reload(); });

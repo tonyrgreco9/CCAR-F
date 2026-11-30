@@ -17,14 +17,20 @@ export type ScenarioId =
   | 'research'     // Multi-agent research
   | 'devprod'      // Developer productivity
   | 'ci'           // Continuous integration
-  | 'extraction';  // Structured data extraction
+  | 'extraction'   // Structured data extraction
+  | 'standalone';  // Other exams: each item carries its own scenario in the stem
+
+/** Certification exams, in program order. */
+export type ExamId = 'ccao-f' | 'ccdv-f' | 'ccdv-p' | 'ccar-f' | 'ccar-p';
 
 /** Stable lesson section anchors. Deep links target one of these. */
 export type LessonSection = 'concept' | 'example' | 'compare' | 'mistake' | 'exercise' | 'check' | 'review';
 
 export interface LessonLink {
-  lesson: ObjectiveId;
-  section: LessonSection;
+  /** CCAR-F: an ObjectiveId lesson. Other exams: a study-guide id like 'ccaof-d2'. */
+  lesson: ObjectiveId | (string & {});
+  /** CCAR-F: a LessonSection. Other exams: the objective anchor, e.g. 'ccaof-2.3'. */
+  section: LessonSection | (string & {});
 }
 
 /** Markdown subset: paragraphs, ### headings, **bold**, *italic*, `code`, fenced ```lang code```,
@@ -59,8 +65,11 @@ export interface Question {
   id: string;
   /** Family ID. Close variants (same decision, failure mode, and constraint) share a family. */
   familyId: string;
+  /** Which certification this item belongs to. Omitted = 'ccar-f'. */
+  exam?: ExamId;
   scenario: ScenarioId;
-  objective: ObjectiveId;
+  /** CCAR-F ObjectiveId, or another exam's objective id such as 'ccaof-2.3'. */
+  objective: ObjectiveId | (string & {});
   type: 'single' | 'multi';
   /** 1 for single; 2 or 3 for multi. Stem must say "Select ONE", "Select TWO" or "Select THREE". */
   selectCount: 1 | 2 | 3;
@@ -163,4 +172,51 @@ export interface DevLesson extends Omit<Lesson, 'id'> {
   module: number;    // Developer Foundations course number (1-5)
   /** True when the topic is listed as out of scope for CCAR-F in the exam guide (still useful for CCDV-F). */
   outOfScopeForCCARF?: boolean;
+}
+
+// ---------------- Additional certifications ----------------
+
+export interface ExamObjective { id: string; title: string; description: string }
+export interface ExamDomain { n: number; title: string; weight: number; formTarget: number; objectives: ExamObjective[] }
+
+export interface ExamDef {
+  id: ExamId;
+  key: string;           // id prefix used for objectives, families, guides (e.g. 'ccaof')
+  code: string;          // 'CCAO-F'
+  title: string;
+  level: 'Foundations' | 'Professional';
+  order: number;
+  fee: string;
+  itemFormat: string;
+  prereq: string;
+  guide: { version: string; effective: string; url: string; previousUrl: string | null; previousLabel: string | null };
+  items: number;         // delivered items (incl. unscored)
+  scored: number;
+  minutes: number;
+  passing: string;
+  validity: string;
+  domains: ExamDomain[];
+}
+
+/** One study-guide entry per official objective. */
+export interface StudyObjective {
+  id: string;                 // matches ExamObjective.id
+  explanation: Md;            // original teaching, 200–400 words
+  example: Md;                // worked example or scenario walkthrough
+  mistake: Md;                // common mistake, why tempting, how to recognize, fix
+  keyPoints: string[];        // 3–5 takeaways
+  check: KnowledgeCheckItem;  // one closed-book check, 4 options
+  related?: { architectLessons?: ObjectiveId[]; devLessons?: string[]; courses?: string[] };
+}
+
+/** A study guide covering one domain of an exam. */
+export interface StudyGuide {
+  id: string;            // `${exam.key}-d${n}`
+  exam: ExamId;
+  domain: number;
+  title: string;
+  intro: Md;
+  objectives: StudyObjective[];
+  sources: string[];
+  notes?: { date: string; text: Md }[];
 }

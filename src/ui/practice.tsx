@@ -5,12 +5,13 @@ import { lessonById } from '../content';
 import { emptyResponse, isAnswered, isCorrect } from '../engine/exam';
 import type { PracticeFilter } from '../engine/store';
 import { store, go } from './ctx';
+import { examObjectives, examDomains, objectiveTitle, isCcarF, examMeta } from './examctx';
 import { QuestionView, Feedback } from './question';
 import { Md } from './md';
 import { startFresh } from './exam';
 
 export function filterFromQuery(q: URLSearchParams): { f: PracticeFilter; label: string } | null {
-  if (q.has('objective')) { const v = q.get('objective')!; return { f: { kind: 'objective', value: v }, label: `Objective ${v}: ${lessonById(v)?.title ?? ''}` }; }
+  if (q.has('objective')) { const v = q.get('objective')!; return { f: { kind: 'objective', value: v }, label: `Objective: ${objectiveTitle(v)}` }; }
   if (q.has('domain')) { const v = q.get('domain')!; return { f: { kind: 'domain', value: v }, label: `Domain ${v}` }; }
   if (q.has('scenario')) { const v = q.get('scenario') as ScenarioId; return { f: { kind: 'scenario', value: v }, label: scenarioById(v)?.title ?? v }; }
   if (q.has('bookmarks')) return { f: { kind: 'bookmarks' }, label: 'Bookmarks' };
@@ -32,7 +33,7 @@ export function PracticeHome({ query }: { query: URLSearchParams }) {
   const pending = filterFromQuery(query);
   const d = store.data;
   const mistakes = store.practicePool({ kind: 'mistakes' }).length;
-  const [obj, setObj] = useState('1.1');
+  const [obj, setObj] = useState(examObjectives()[0]?.id ?? '1.1');
   return (
     <div class="page">
       <h2>Practice</h2>
@@ -54,14 +55,14 @@ export function PracticeHome({ query }: { query: URLSearchParams }) {
         <section class="card"><h3>By objective</h3>
           <label class="field"><span>Objective</span>
             <select value={obj} onChange={(e: any) => setObj(e.target.value)}>
-              {OBJECTIVES.map((o) => <option key={o.id} value={o.id}>{o.id} {lessonById(o.id)?.title ?? o.statement}</option>)}
+              {examObjectives().map((o) => <option key={o.id} value={o.id}>{o.id.replace(/^.*-/, '')} {o.title}</option>)}
             </select></label>
           <button class="btn" type="button" onClick={() => launchPractice({ kind: 'objective', value: obj }, `Objective ${obj}`)}>Practice objective</button></section>
       </div>
       <section class="card"><h3>By domain</h3>
-        <p>{DOMAINS.map((dm) => <button key={dm.id} type="button" class="btn secondary small" onClick={() => launchPractice({ kind: 'domain', value: String(dm.id) }, `Domain ${dm.id}: ${dm.title}`)}>D{dm.id} {dm.title}</button>)}</p></section>
-      <section class="card"><h3>By scenario</h3>
-        <p>{SCENARIOS.map((s) => <button key={s.id} type="button" class="btn secondary small" onClick={() => launchPractice({ kind: 'scenario', value: s.id }, s.title)}>{s.title}</button>)}</p></section>
+        <p>{examDomains().map((dm) => <button key={dm.n} type="button" class="btn secondary small" onClick={() => launchPractice({ kind: 'domain', value: String(dm.n) }, `Domain ${dm.n}: ${dm.title}`)}>D{dm.n} {dm.title}</button>)}</p></section>
+      {isCcarF() ? <section class="card"><h3>By scenario</h3>
+        <p>{SCENARIOS.map((s) => <button key={s.id} type="button" class="btn secondary small" onClick={() => launchPractice({ kind: 'scenario', value: s.id }, s.title)}>{s.title}</button>)}</p></section> : null}
     </div>
   );
 }
@@ -81,7 +82,7 @@ export function PracticeSessionPage() {
   const correct = done.filter((id) => isCorrect(s.responses[id], store.byId.get(id)!)).length;
   const setCur = (i: number) => store.update((d) => { if (d.practice) d.practice.current = i; });
   const bm = store.data.bookmarks.includes(qid);
-  const scen = scenarioById(q.scenario);
+  const scen = scenarioById(q.scenario) ?? { id: 'standalone', title: examMeta(q.exam ?? 'ccar-f').code, brief: '', short: '' };
   const allDone = done.length === s.questionIds.length;
   return (
     <div class="page">
@@ -89,9 +90,9 @@ export function PracticeSessionPage() {
       <div class="qhead">
         <h2 tabIndex={-1} ref={ref}>Question {s.current + 1} <span class="muted">of {s.questionIds.length}</span></h2>
         <span class="small muted">{correct} / {done.length} correct so far · {scen.title}</span>
-        <button type="button" class="btn small secondary" aria-expanded={showBrief ? 'true' : 'false'} onClick={() => setShowBrief(!showBrief)}>{showBrief ? 'Hide' : 'View'} scenario brief</button>
+        {scen.brief ? <button type="button" class="btn small secondary" aria-expanded={showBrief ? 'true' : 'false'} onClick={() => setShowBrief(!showBrief)}>{showBrief ? 'Hide' : 'View'} scenario brief</button> : null}
       </div>
-      {showBrief ? <div class="brief card"><Md text={scen.brief} /></div> : null}
+      {showBrief && scen.brief ? <div class="brief card"><Md text={scen.brief} /></div> : null}
       <QuestionView q={q} order={s.optionOrder[qid]} resp={resp} review={submitted}
         onChange={(r) => store.practiceRespond(qid, () => r)} />
       {!submitted ? (

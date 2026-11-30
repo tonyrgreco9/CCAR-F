@@ -104,6 +104,13 @@ export const SOURCES: SourceRef[] = [
   { id: 'cloud-vertex', title: 'Claude Docs — Claude on Google Cloud Vertex AI', url: `${DOCS}/build-with-claude/claude-on-vertex-ai`, kind: 'anthropic-docs', verified: false, note: UNVERIFIED },
   { id: 'dev-course-pages', title: 'Anthropic Partner Academy — Developer Foundations course landing pages (public descriptions and objectives)', url: 'https://anthropic-partners.skilljar.com/path/claude-certified-developer-foundations', kind: 'academy', verified: false, note: 'Read through web search results on 2026-11-21; direct fetch blocked. Lessons are behind the partner login and were not used.' },
 
+  // ---- Other certification exam guides (official, read 2026-11-30) ----
+  { id: 'guide-ccaof', title: 'Claude Certified Associate – Foundations Exam Guide v1.1 (effective December 7, 2026)', url: 'https://cc.sj-cdn.net/instructor/6nizmqk8tpzpfjvt6qmmav7rh/public/1794946609/Claude_Certified_Associate_-_Foundations_Exam_Guide_Updated_Dec_7.pdf', kind: 'exam-guide', verified: true, note: 'Official guide; read in full on 2026-11-30.' },
+  { id: 'guide-ccdvf', title: 'Claude Certified Developer – Foundations Exam Guide v1.1 (effective December 7, 2026)', url: 'https://cc.sj-cdn.net/instructor/6nizmqk8tpzpfjvt6qmmav7rh/public/1794946771/Claude_Certified_Developer_-_Foundations_Exam_Guide_Updated_Dec_7.pdf', kind: 'exam-guide', verified: true, note: 'Official guide; read in full on 2026-11-30.' },
+  { id: 'guide-ccdvp', title: 'Claude Certified Developer – Professional Exam Guide v1.0 (effective November 2026)', url: 'https://cc.sj-cdn.net/instructor/6nizmqk8tpzpfjvt6qmmav7rh/public/1794947325/Claude_Certified_Developer-Professional_Exam_Guide.pdf', kind: 'exam-guide', verified: true, note: 'Official guide; read in full on 2026-11-30.' },
+  { id: 'guide-ccarp', title: 'Claude Certified Architect – Professional Exam Guide v1.1 (effective December 7, 2026)', url: 'https://cc.sj-cdn.net/instructor/6nizmqk8tpzpfjvt6qmmav7rh/public/1794946420/Claude_Certified_Architect_-_Professional_Exam_Guide_Updated_Dec_7.pdf', kind: 'exam-guide', verified: true, note: 'Official guide; read in full on 2026-11-30.' },
+  { id: 'claude-help-center', title: 'Claude Help Center (Projects, connectors, Skills, memory, Claude apps)', url: 'https://support.claude.com/', kind: 'anthropic-docs', verified: false, note: UNVERIFIED },
+
   // ---- App-authored ----
   { id: 'app-authored', title: 'App-authored teaching example (original; not from an official source)', url: null, kind: 'app', verified: true },
 ];

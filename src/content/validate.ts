@@ -1,5 +1,5 @@
 // Content validation used by tests and `bun run validate`.
-import type { Question, Lesson, CaseStudy, LessonSection, ObjectiveId } from './types';
+import type { Question, Lesson, CaseStudy, LessonSection, ObjectiveId, StudyGuide, ExamDef } from './types';
 import { OBJECTIVES } from './blueprint';
 import { sourceById } from './sources';
 
@@ -29,8 +29,9 @@ export function validateQuestion(q: Question, lessonIds?: Set<string>): string[]
   const w = `question ${q.id}`;
   if (!/^[a-z0-9-]+$/.test(q.id)) e.push(`${w}: id must be kebab-case`);
   if (!q.id.startsWith(q.familyId + '-v')) e.push(`${w}: id must be <familyId>-vN`);
-  if (!q.familyId.startsWith(q.scenario + '-')) e.push(`${w}: familyId must start with scenario`);
-  if (!OBJ_IDS.has(q.objective)) e.push(`${w}: unknown objective ${q.objective}`);
+  const famPrefix = q.exam && q.exam !== 'ccar-f' ? q.exam.replace('-', '') : q.scenario;
+  if (!q.familyId.startsWith(famPrefix + '-')) e.push(`${w}: familyId must start with ${famPrefix}-`);
+  if (!(q.exam && q.exam !== 'ccar-f') && !OBJ_IDS.has(q.objective as ObjectiveId)) e.push(`${w}: unknown objective ${q.objective}`);
   const correct = q.options.filter((o) => o.correct);
   if (q.type === 'single') {
     if (q.selectCount !== 1) e.push(`${w}: single must have selectCount 1`);
@@ -64,7 +65,7 @@ export function validateQuestion(q: Question, lessonIds?: Set<string>): string[]
   checkText(e, `${w}.explanation`, q.explanation, 80);
   if (!q.sources?.length) e.push(`${w}: no sources`);
   for (const s of q.sources ?? []) if (!sourceById(s)) e.push(`${w}: unknown source ${s}`);
-  if (!SECTIONS.includes(q.remediation?.section)) e.push(`${w}: bad remediation section`);
+  if (!(q.exam && q.exam !== 'ccar-f') && !SECTIONS.includes(q.remediation?.section as LessonSection)) e.push(`${w}: bad remediation section`);
   if (lessonIds && !lessonIds.has(q.remediation?.lesson)) e.push(`${w}: remediation lesson ${q.remediation?.lesson} missing`);
   if (q.stem.length < 120) e.push(`${w}: stem too short`);
   return e;
@@ -125,5 +126,53 @@ export function validateBank(questions: Question[], lessonIds: Set<ObjectiveId |
     famMeta.set(q.familyId, meta);
     e.push(...validateQuestion(q, lessonIds as Set<string>));
   }
+  return e;
+}
+
+/** Validate an item for one of the additional exams (CCAO-F, CCDV-F, CCDV-P, CCAR-P). */
+export function validateExamQuestion(q: Question, exam: ExamDef): string[] {
+  const e = validateQuestion(q);
+  const w = `question ${q.id}`;
+  if (q.exam !== exam.id) e.push(`${w}: exam must be '${exam.id}'`);
+  if (q.scenario !== 'standalone') e.push(`${w}: scenario must be 'standalone'`);
+  const obj = exam.domains.flatMap((d) => d.objectives).find((o) => o.id === q.objective);
+  if (!obj) e.push(`${w}: unknown objective ${q.objective} for ${exam.code}`);
+  const dom = Number(String(q.objective).replace(/^.*-/, '').split('.')[0]);
+  if (q.remediation?.lesson !== `${exam.key}-d${dom}`) e.push(`${w}: remediation.lesson must be '${exam.key}-d${dom}'`);
+  if (q.remediation?.section !== q.objective) e.push(`${w}: remediation.section must be the objective id '${q.objective}'`);
+  if (!q.sources?.includes(`guide-${exam.key}`)) e.push(`${w}: sources must include 'guide-${exam.key}'`);
+  return e;
+}
+
+export function validateStudyGuide(g: StudyGuide, exam: ExamDef): string[] {
+  const e: string[] = [];
+  const w = `guide ${g.id}`;
+  const dom = exam.domains.find((d) => d.n === g.domain);
+  if (!dom) return [`${w}: unknown domain ${g.domain}`];
+  if (g.id !== `${exam.key}-d${g.domain}`) e.push(`${w}: id must be ${exam.key}-d${g.domain}`);
+  if (g.exam !== exam.id) e.push(`${w}: exam must be ${exam.id}`);
+  if (!g.intro || g.intro.length < 200) e.push(`${w}: intro too short`);
+  const want = dom.objectives.map((o) => o.id);
+  const have = g.objectives.map((o) => o.id);
+  for (const id of want) if (!have.includes(id)) e.push(`${w}: missing objective ${id}`);
+  for (const id of have) if (!want.includes(id)) e.push(`${w}: unexpected objective ${id}`);
+  for (const o of g.objectives) {
+    const ww = `${w}/${o.id}`;
+    if ((o.explanation ?? '').split(/\s+/).length < 180) e.push(`${ww}: explanation under 180 words`);
+    if ((o.example ?? '').length < 300) e.push(`${ww}: example too short`);
+    if ((o.mistake ?? '').length < 200) e.push(`${ww}: mistake too short`);
+    if (o.keyPoints.length < 3) e.push(`${ww}: needs ≥3 key points`);
+    const c = o.check;
+    if (!c || c.options.length !== 4 || !c.options.some((x) => x.id === c.correct)) e.push(`${ww}: check needs 4 options and a valid key`);
+    else {
+      const max = Math.max(...c.options.map((x) => x.text.length));
+      if (c.options.find((x) => x.id === c.correct)!.text.length === max && c.options.filter((x) => x.text.length === max).length === 1) e.push(`${ww}: check's correct option is the longest`);
+      if (!c.why || c.why.length < 60) e.push(`${ww}: check why too short`);
+    }
+    if (o.related?.architectLessons) for (const l of o.related.architectLessons) if (!OBJ_IDS.has(l)) e.push(`${ww}: unknown architect lesson ${l}`);
+  }
+  if (!g.sources.length) e.push(`${w}: no sources`);
+  for (const s of g.sources) if (!sourceById(s)) e.push(`${w}: unknown source ${s}`);
+  if (!g.sources.includes(`guide-${exam.key}`)) e.push(`${w}: sources must include guide-${exam.key}`);
   return e;
 }

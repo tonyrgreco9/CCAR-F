@@ -1,13 +1,15 @@
 // Application store: persistence, exam lifecycle, practice, analytics. Clock and storage are injectable for tests.
-import type { ObjectiveId, Question, ScenarioId } from '../content/types';
-import { buildForm, recordExposure, type BuiltForm } from './builder';
+import type { ExamDef, ExamId, Question, ScenarioId } from '../content/types';
+import { buildForm, buildWeightedForm, recordExposure, type BuiltForm } from './builder';
 import { emptyResponse, isCorrect, submitAttempt, shouldAutoSubmit, type ExamAttempt, type Response } from './exam';
 import { load, save, type AppData, type KV, type PracticeSession, type AnswerRecord } from './storage';
 import { newSeed, rng } from './rng';
 
 export const EXAM_MS = 120 * 60 * 1000;
 
-export interface StoreDeps { kv: KV | null; now: () => number; bank: Question[] }
+export interface StoreDeps { kv: KV | null; now: () => number; bank: Question[]; exams?: ExamDef[] }
+
+export const examOf = (q: Question): ExamId => q.exam ?? 'ccar-f';
 
 export class Store {
   data: AppData;
@@ -39,9 +41,19 @@ export class Store {
   }
   attempt(id: string) { return this.data.attempts.find((a) => a.id === id) ?? null; }
 
-  /** Build (but do not start) a fresh form. The preview shows fresh vs previously-seen counts. */
-  previewForm(seed = newSeed()): BuiltForm {
-    return buildForm(this.deps.bank, this.data.exposures, seed);
+  /** The exam the learner has selected in the exam switcher. */
+  get currentExam(): ExamId { return this.data.currentExam ?? 'ccar-f'; }
+  setExam(id: ExamId) { this.update((d) => { d.currentExam = id; }); }
+  examDef(id: ExamId = this.currentExam) { return this.deps.exams?.find((e) => e.id === id); }
+  /** Questions belonging to one exam. */
+  examBank(id: ExamId = this.currentExam) { return this.deps.bank.filter((q) => examOf(q) === id); }
+
+  /** Build (but do not start) a fresh form for an exam. The preview shows fresh vs previously-seen counts. */
+  previewForm(seed = newSeed(), exam: ExamId = this.currentExam): BuiltForm {
+    if (exam === 'ccar-f') return { ...buildForm(this.examBank('ccar-f'), this.data.exposures, seed), exam };
+    const def = this.examDef(exam);
+    if (!def) throw new Error('UNKNOWN_EXAM');
+    return { ...buildWeightedForm(this.deps.bank, this.data.exposures, seed, def), exam };
   }
 
   /** Start a fresh exam from a previewed form. Refuses if an exam is active (never overwrites). */
@@ -50,6 +62,7 @@ export class Store {
     const now = this.now();
     const a: ExamAttempt = {
       id: `exam-${now.toString(36)}-${form.seed}`,
+      exam: form.exam ?? 'ccar-f',
       seed: form.seed,
       kind: 'fresh',
       scenarios: form.scenarios,
@@ -161,8 +174,8 @@ export class Store {
   // ---------------- practice ----------------
   practicePool(filter: PracticeFilter): Question[] {
     const d = this.data;
-    let pool = this.deps.bank;
-    if (filter.kind === 'domain') pool = pool.filter((q) => q.objective.startsWith(filter.value + '.'));
+    let pool = this.examBank();
+    if (filter.kind === 'domain') pool = pool.filter((q) => String(q.objective).replace(/^.*-/, '').startsWith(filter.value + '.'));
     if (filter.kind === 'objective') pool = pool.filter((q) => q.objective === filter.value);
     if (filter.kind === 'scenario') pool = pool.filter((q) => q.scenario === filter.value);
     if (filter.kind === 'bookmarks') pool = pool.filter((q) => d.bookmarks.includes(q.id));
@@ -208,7 +221,7 @@ export class Store {
   }
 
   /** A question on the same objective from a different family, preferring unseen families. */
-  freshQuestionFor(objective: ObjectiveId, excludeFamily: string, seed = newSeed()): Question | null {
+  freshQuestionFor(objective: string, excludeFamily: string, seed = newSeed()): Question | null {
     const pool = this.deps.bank.filter((q) => q.objective === objective && q.familyId !== excludeFamily);
     return this.pickQuestions(pool, 1, seed)[0] ?? null;
   }

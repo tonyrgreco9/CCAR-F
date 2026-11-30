@@ -4,6 +4,7 @@ import { reviewOptions, selectOption, toggleEliminate, type Response } from '../
 import { Md, Inline } from './md';
 import { LETTERS, lessonHref } from './ctx';
 import { lessonById } from '../content';
+import { remediationHref, remediationLabel } from './examctx';
 
 export const countWord = (n: number) => (n === 1 ? 'ONE' : n === 2 ? 'TWO' : 'THREE');
 
@@ -223,7 +224,7 @@ export function Feedback({ q, order, resp, onFresh }: FBProps) {
       {body}
       <section class="fb-sec"><h4>Summary</h4><p>{q.explanation}</p></section>
       <section class="fb-sec review-concept"><h4>Review this concept</h4>
-        <p><a href={lessonHref(q.remediation.lesson, q.remediation.section)} class="btn small">Lesson {q.remediation.lesson}: {lesson?.title ?? 'lesson'} — {sectionName(q.remediation.section)}</a>
+        <p><a href={remediationHref(q)} class="btn small">{remediationLabel(q)}{!q.exam || q.exam === 'ccar-f' ? ` — ${sectionName(String(q.remediation.section))}` : ''}</a>
           {onFresh ? <button type="button" class="btn small secondary" onClick={onFresh}>Try a fresh question on this skill</button> : null}</p>
       </section>
     </div>

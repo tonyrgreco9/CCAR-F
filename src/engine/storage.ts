@@ -5,7 +5,7 @@ import type { ExamAttempt, Response } from './exam';
 import type { ExposureMap } from './builder';
 
 export const STORAGE_KEY = 'ccarf-prep';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export interface AnswerRecord {
   qid: string;
@@ -54,6 +54,8 @@ export interface AppData {
   cases: Record<string, Record<string, string>>; // scenario -> decision id -> chosen option
   practice: PracticeSession | null;
   refreshersDone: string[];
+  /** Exam selected in the switcher (v3). */
+  currentExam: import('../content/types').ExamId;
 }
 
 export function defaultData(now = Date.now()): AppData {
@@ -71,6 +73,7 @@ export function defaultData(now = Date.now()): AppData {
     cases: {},
     practice: null,
     refreshersDone: [],
+    currentExam: 'ccar-f',
   };
 }
 
@@ -91,6 +94,8 @@ export function migrate(raw: any, now = Date.now()): AppData {
     }
     d.refreshersDone = Array.isArray(raw.refreshersDone) ? raw.refreshersDone : [];
   }
+  // v3: multi-exam support. Existing attempts and answers are CCAR-F.
+  if (!d.currentExam) d.currentExam = 'ccar-f';
   // defensive normalisation
   d.attempts = Array.isArray(d.attempts) ? d.attempts : [];
   d.answers = Array.isArray(d.answers) ? d.answers : [];

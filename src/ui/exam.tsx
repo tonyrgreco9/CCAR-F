@@ -6,6 +6,8 @@ import { isAnswered, navStatus, remainingMs, toggleFlag, emptyResponse, type Exa
 import type { BuiltForm } from '../engine/builder';
 import { store, go, fmtDuration, pct, lessonHref } from './ctx';
 import { QuestionView, Feedback } from './question';
+import { examMeta, examDomains, examObjectives, objectiveTitle, isCcarF, guideFacts, studyHref } from './examctx';
+import type { DomainId } from '../content/types';
 import { Md } from './md';
 
 let preview: BuiltForm | null = null; // in-memory preview so the counts shown are exactly what starts
@@ -25,7 +27,7 @@ export function ExamHome() {
   return (
     <div class="page">
       <h2>Full-length practice exam</h2>
-      <p class="muted">{EXAM_GUIDE.format.questions} questions · {EXAM_GUIDE.format.minutes} minutes · {EXAM_GUIDE.format.scenariosPerForm} of {EXAM_GUIDE.format.scenarioFamilies} scenarios · single-answer and multiple-response items. Format per the official exam guide v1.1.</p>
+      <p class="muted">{examMeta().code} · {guideFacts().items} questions · {guideFacts().minutes} minutes{isCcarF() ? ` · ${EXAM_GUIDE.format.scenariosPerForm} of ${EXAM_GUIDE.format.scenarioFamilies} scenarios` : ' · standalone scenario-based items'} · single-answer and multiple-response items. Format per the official exam guide v1.1.</p>
       {active ? (
         <section class="card resume-card">
           <h3>Exam in progress</h3>
@@ -43,7 +45,7 @@ export function ExamHome() {
               <div class="preview card inner" aria-live="polite">
                 <h4>Form ready (seed <code>{preview.seed}</code>)</h4>
                 <p><strong>{preview.freshCount}</strong> new question families · <strong>{preview.seenCount}</strong> previously seen</p>
-                <p class="small">Domain counts: {DOMAINS.map((d) => `D${d.id} ${preview!.domainCounts[d.id]}`).join(' · ')} (target 16 · 11 · 12 · 12 · 9)</p>
+                <p class="small">Domain counts: {examDomains().map((d) => `D${d.n} ${preview!.domainCounts[d.n as DomainId] ?? 0}`).join(' · ')} (target {examDomains().map((d) => d.target).join(' · ')})</p>
                 {preview.deviations.length ? <p class="warn-text small">Documented deviation: {preview.deviations.join('; ')}</p> : null}
                 <p>
                   <button class="btn" type="button" onClick={() => { const a = store.startExam(preview!); preview = null; go('/exam/run'); return a; }}>Start this exam (120:00)</button>{' '}
@@ -109,7 +111,7 @@ export function ExamRunner() {
   const qid = a.questionIds[a.current];
   const q = byId.get(qid)!;
   const resp = a.responses[qid] ?? emptyResponse();
-  const scen = scenarioById(q.scenario);
+  const scen = scenarioById(q.scenario) ?? { id: 'standalone', title: examMeta(a.exam ?? 'ccar-f').code, brief: '', short: '' };
   const scenIndex = a.scenarios.indexOf(q.scenario) + 1;
   const goTo = (i: number) => { store.setCurrent(a.id, i); setReviewing(false); setShowNav(false); };
   const submit = () => { const done = store.submit(a.id, 'user'); if (done) go(`/results/${done.id}`); };
@@ -118,6 +120,11 @@ export function ExamRunner() {
   const Navigator = () => (
     <div class="navigator" role="navigation" aria-label="Question navigator">
       <p class="legend small"><span class="nv current">1</span> current <span class="nv answered">1</span> answered <span class="nv">1</span> unanswered <span class="nv partial">1</span> incomplete <span class="nv"><span class="flag-dot">⚑</span>1</span> flagged</p>
+      {!a.scenarios.length ? <div class="nav-grid">{nav.map((n) => (
+        <button key={n.id} type="button" class={`nv ${n.current && !reviewing ? 'current' : ''} ${n.answered ? 'answered' : ''} ${n.partial ? 'partial' : ''}`}
+          aria-current={n.current && !reviewing ? 'true' : undefined}
+          aria-label={`Question ${n.index + 1}, ${n.answered ? 'answered' : n.partial ? 'incomplete' : 'unanswered'}${n.flagged ? ', flagged' : ''}${n.current ? ', current' : ''}`}
+          onClick={() => goTo(n.index)}>{n.flagged ? <span class="flag-dot" aria-hidden="true">⚑</span> : null}{n.index + 1}</button>))}</div> : null}
       {a.scenarios.map((s, si) => (
         <div key={s} class="nav-group">
           <p class="small muted">Scenario {si + 1}: {scenarioById(s).title}</p>
@@ -139,9 +146,9 @@ export function ExamRunner() {
   return (
     <div class="exam">
       <header class="exam-bar">
-        <span class="exam-title">{a.kind === 'retake' ? 'Practice exam · Retake' : 'Practice exam'}</span>
+        <span class="exam-title">{examMeta(a.exam ?? 'ccar-f').code} {a.kind === 'retake' ? 'practice exam · Retake' : 'practice exam'}</span>
         <span class={`timer ${low ? 'low' : ''}`} role="timer" aria-label={`Time remaining ${fmtDuration(remaining)}`}>⏱ {fmtDuration(remaining)}</span>
-        <span class="small exam-counts">{60 - unanswered} answered · {unanswered} unanswered · {flagged} flagged</span>
+        <span class="small exam-counts">{a.questionIds.length - unanswered} answered · {unanswered} unanswered · {flagged} flagged</span>
         <button type="button" class="btn small secondary" aria-expanded={showNav ? 'true' : 'false'} onClick={() => setShowNav(!showNav)}>Navigator</button>
         <button type="button" class="btn small" onClick={() => { setReviewing(true); setShowNav(false); }}>Review &amp; submit</button>
       </header>
@@ -174,10 +181,10 @@ export function ExamRunner() {
         <main class="page qpage">
           <div class="qhead">
             <h2 tabIndex={-1} ref={headRef}>Question {a.current + 1} <span class="muted">of {a.questionIds.length}</span></h2>
-            <span class="muted small">Scenario {scenIndex} of 4: {scen.title}</span>
-            <button type="button" class="btn small secondary" aria-expanded={showBrief ? 'true' : 'false'} onClick={() => setShowBrief(!showBrief)}>{showBrief ? 'Hide' : 'View'} scenario brief</button>
+            {scen.brief ? <span class="muted small">Scenario {scenIndex} of 4: {scen.title}</span> : <span class="muted small">{examMeta(a.exam ?? 'ccar-f').code}</span>}
+            {scen.brief ? <button type="button" class="btn small secondary" aria-expanded={showBrief ? 'true' : 'false'} onClick={() => setShowBrief(!showBrief)}>{showBrief ? 'Hide' : 'View'} scenario brief</button> : null}
           </div>
-          {showBrief ? <div class="brief card"><h3>{scen.title}</h3><Md text={scen.brief} /></div> : null}
+          {showBrief && scen.brief ? <div class="brief card"><h3>{scen.title}</h3><Md text={scen.brief} /></div> : null}
           <QuestionView q={q} order={a.optionOrder[qid]} resp={resp} label={`Question ${a.current + 1}`}
             onChange={(r) => store.setResponse(a.id, qid, () => r)} />
           <div class="qfoot">
@@ -246,8 +253,8 @@ export function Results({ id, query }: { id: string; query: URLSearchParams }) {
         <h3>Accuracy by domain</h3>
         <table class="tbl">
           <thead><tr><th>Domain</th><th>Correct</th><th>Accuracy</th></tr></thead>
-          <tbody>{DOMAINS.map((d) => { const x = s.byDomain[d.id]; return (
-            <tr key={d.id}><td>D{d.id} {d.title}</td><td>{x.correct} / {x.total}</td><td><span class="bar" style={{ '--w': `${pct(x.correct, x.total)}%` }} aria-hidden="true" /> {pct(x.correct, x.total)}%</td></tr>); })}</tbody>
+          <tbody>{examDomains(a.exam ?? 'ccar-f').map((d) => { const x = s.byDomain[d.n as DomainId] ?? { correct: 0, total: 0 }; return (
+            <tr key={d.n}><td>D{d.n} {d.title}</td><td>{x.correct} / {x.total}</td><td><span class="bar" style={{ '--w': `${pct(x.correct, x.total)}%` }} aria-hidden="true" /> {pct(x.correct, x.total)}%</td></tr>); })}</tbody>
         </table>
       </section>
 
@@ -255,12 +262,12 @@ export function Results({ id, query }: { id: string; query: URLSearchParams }) {
         <h3>Performance by objective</h3>
         <table class="tbl">
           <thead><tr><th>Objective</th><th>This exam</th><th>All attempts (history)</th><th></th></tr></thead>
-          <tbody>{OBJECTIVES.filter((o) => s.byObjective[o.id]).map((o) => {
+          <tbody>{examObjectives(a.exam ?? 'ccar-f').filter((o) => s.byObjective[o.id]).map((o) => {
             const x = s.byObjective[o.id];
             const h = hist.filter((r) => r.objective === o.id);
             return (
-              <tr key={o.id}><td><strong>{o.id}</strong> <span class="small">{lessonById(o.id)?.title}</span></td><td>{x.correct} / {x.total}</td>
-                <td>{h.filter((r) => r.correct).length} / {h.length} answers</td><td><a href={lessonHref(o.id)} class="small">Lesson</a></td></tr>);
+              <tr key={o.id}><td><strong>{o.id.replace(/^.*-/, '')}</strong> <span class="small">{o.title}</span></td><td>{x.correct} / {x.total}</td>
+                <td>{h.filter((r) => r.correct).length} / {h.length} answers</td><td><a href={isCcarF(a.exam ?? 'ccar-f') ? lessonHref(o.id) : studyHref(`${o.id.split('-')[0]}-d${o.domain}`, o.id)} class="small">Study</a></td></tr>);
           })}</tbody>
         </table>
       </section>
@@ -281,7 +288,7 @@ export function Results({ id, query }: { id: string; query: URLSearchParams }) {
               <button type="button" class="rq-head" aria-expanded={isOpen ? 'true' : 'false'} onClick={() => setOpen({ ...open, [q.id]: !isOpen })}>
                 <span>Q{i + 1}</span><span class={`tag ${o === 'correct' ? 'ok' : o === 'unanswered' ? '' : 'bad'}`}>{o}</span>
                 {r?.flagged ? <span class="tag">⚑ flagged</span> : null}
-                <span class="small muted">{q.objective} · {domainTitle(Number(q.objective[0]) as any)}</span>
+                <span class="small muted">{objectiveTitle(String(q.objective))}</span>
               </button>
               {isOpen ? <ReviewItem a={a} q={q} /> : null}
             </div>
@@ -297,7 +304,7 @@ function ReviewItem({ a, q }: { a: ExamAttempt; q: Question }) {
   const bm = store.data.bookmarks.includes(q.id);
   return (
     <div class="review-item">
-      <details class="brief"><summary>Scenario: {scenarioById(q.scenario).title}</summary><Md text={scenarioById(q.scenario).brief} /></details>
+      {scenarioById(q.scenario) ? <details class="brief"><summary>Scenario: {scenarioById(q.scenario).title}</summary><Md text={scenarioById(q.scenario).brief} /></details> : null}
       <QuestionView q={q} order={a.optionOrder[q.id]} resp={r} onChange={() => {}} review />
       <Feedback q={q} order={a.optionOrder[q.id]} resp={r} onFresh={() => startFresh(q)} />
       <button type="button" class="btn small secondary" aria-pressed={bm ? 'true' : 'false'} onClick={() => store.toggleBookmark(q.id)}>{bm ? '★ Bookmarked' : '☆ Bookmark'}</button>

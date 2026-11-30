@@ -113,7 +113,7 @@ export function scoreAttempt(questionIds: string[], responses: Record<string, Re
     if (!r || r.selected.length === 0) s.unanswered++;
     else if (!isAnswered(r, q)) s.incomplete++;
     const d = objectiveDomain(q.objective);
-    bump(s.byDomain[d], ok);
+    bump((s.byDomain[d] ??= z()), ok);
     bump((s.byObjective[q.objective] ??= z()), ok);
     bump((s.byScenario[q.scenario] ??= z()), ok);
   }
@@ -125,6 +125,8 @@ function bump(x: { correct: number; total: number }, ok: boolean) { x.total++; i
 // ---------------- attempts ----------------
 export interface ExamAttempt {
   id: string;
+  /** Which certification this attempt is for. Omitted in data saved before multi-exam support = 'ccar-f'. */
+  exam?: import('../content/types').ExamId;
   seed: string;
   kind: 'fresh' | 'retake';
   retakeOf?: string;

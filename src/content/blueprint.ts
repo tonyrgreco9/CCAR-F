@@ -75,7 +75,8 @@ export const OBJECTIVES: { id: ObjectiveId; domain: DomainId; statement: string 
   { id: '5.6', domain: 5, statement: 'Preserve information provenance and handle uncertainty in multi-source synthesis' },
 ];
 
-export const objectiveDomain = (id: ObjectiveId): DomainId => Number(id[0]) as DomainId;
+/** Domain number from any exam's objective id: '2.3' -> 2, 'ccaof-2.3' -> 2. */
+export const objectiveDomain = (id: string): DomainId => Number(id.replace(/^.*-/, '')[0]) as DomainId;
 
 export interface Scenario {
   id: ScenarioId;
