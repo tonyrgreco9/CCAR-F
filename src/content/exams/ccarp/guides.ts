@@ -2009,5 +2009,424 @@ Mitigation
       },
     ],
   },
-  // @@NEXT_DOMAIN@@
+  // ───────────────────────────── Domain 6 ─────────────────────────────
+  {
+    id: 'ccarp-d6',
+    exam: 'ccar-p',
+    domain: 6,
+    title: 'Stakeholder Communication and Lifecycle Management',
+    intro: `Domain 6 (7% of scored items) tests the architect's written work around the system: spotting commitments in discovery notes or draft SLAs that the architecture cannot meet, writing architecture decision records that make trade-offs and residual risk explicit without overstating what a model will do, and checking that a handoff package lets the receiving team actually operate the system.
+
+Items present documents (notes, SLA clauses, ADR drafts, handoff checklists) and ask what is missing or wrong. Read them as the stakeholder named in the scenario would: a legal reviewer, an operations lead or a security officer. The right answer closes their specific gap with a concrete clarification, revision or document, not with more general reassurance.`,
+    sources: ['guide-ccarp', 'eval-tests', 'api-models', 'guard-consistency', 'eng-building-agents'],
+    notes: [
+      { date: NOTE_DATE, text: 'Provider service-level commitments, rate limits, model lifecycles and data-handling terms differ between the Anthropic API and each cloud surface and are revised from time to time. When drafting or reviewing an SLA, take these figures from current contracts and documentation rather than from this guide.' },
+    ],
+    objectives: [
+      {
+        id: 'ccarp-6.1',
+        explanation: `Discovery notes and draft SLAs often contain commitments written by people who are not thinking about how a probabilistic model, a shared API and an agent loop behave. The architect's job is to find the commitments the proposed architecture **cannot meet** and resolve each one before it is signed, by **clarifying the requirement** or **changing the architecture**.
+
+Commitments that commonly cannot be met as written:
+
+- **Absolute accuracy or zero errors** ("100% accurate extraction", "never gives wrong advice"). Model outputs have an error rate; the commitment should become a measured target on a defined test set, plus a process (human review, escalation) for the cases that matter.
+- **Determinism** ("identical answers to identical questions every time"). Sampling and model updates make exact repetition unrealistic for free text; clarify whether the need is consistent *decisions* (achievable with structured outputs, explicit criteria and deterministic post-processing) or identical wording (use templates).
+- **Latency incompatible with the design** (sub-second responses from a multi-step agent using a large model and long outputs). Either clarify which interactions need that latency, or change the design: smaller tier, caching, streaming for perceived latency, precomputation.
+- **Availability above what dependencies provide** (an SLA higher than the model provider's commitment with no fallback). Add fallback routing and graceful degradation, or lower the commitment.
+- **Data handling the chosen surface cannot provide** (in-country processing where the surface has no such region, retention terms the features used do not support).
+- **Unbounded scope** ("answers any question about any of our systems") that the retrieval and tool design does not cover.
+- **Fixed cost per transaction** while volume, input size and agent turns vary.
+
+For each one, write the resolution as a concrete change: a measurable target with a test set and threshold, a scoped interaction class, an architectural addition (fallback, review step, cache), or an explicit exclusion. Resolve it with the stakeholder who owns the commitment; quietly engineering around an impossible clause leaves the contract in breach.`,
+        example: `**Draft SLA review: contract-summary service for a law firm.**
+
+\`\`\`text
+Clause                                      Issue -> Resolution
+3.1 "Summaries will be 100% accurate and    Unmeetable absolute. -> "Key-term
+    complete."                              extraction accuracy >= 97% on the
+                                            agreed 300-contract acceptance set;
+                                            fee and liability clauses flagged
+                                            for lawyer review in every summary."
+3.2 "Response within 2 seconds."            Summaries of 80-page contracts take
+                                            20-60 s. -> Clarify: 2 s applies to
+                                            acknowledgement and status; summary
+                                            delivered within 2 minutes (p95).
+3.3 "99.99% monthly availability."          Exceeds what the single upstream
+                                            provides. -> Add fallback region and
+                                            queueing, commit to 99.9%, define
+                                            degraded mode.
+3.4 "Same contract always yields the        Wording varies run to run. -> Commit
+    same summary."                          to identical extracted fields
+                                            (structured output, cached per
+                                            document hash), not identical prose.
+\`\`\``,
+        mistake: `**Mistake:** accepting an impossible commitment and planning to "manage it in delivery", or rejecting it outright without offering an alternative the stakeholder can accept.
+
+**Why it is tempting:** discovery is a sales or relationship moment, and pushback feels negative.
+
+**How to recognise it:** clauses with absolute words (always, never, 100%, identical), latency or availability numbers with no link to the design, or data-handling promises nobody checked against the surface.
+
+**Fix:** list each unmeetable commitment, explain why in the stakeholder's terms, and propose a measurable clarification or an architectural change, agreed with the owner before signature.`,
+        keyPoints: [
+          'Absolute accuracy, determinism and unbounded scope commitments must become measured, scoped targets.',
+          'Latency and availability commitments must match the design and its dependencies, or the design must change.',
+          'Data-handling promises must be checked against what the chosen surface and features actually provide.',
+          'Resolve each issue with the commitment’s owner: clarify the requirement or change the architecture.',
+        ],
+        check: {
+          id: 'ccarp-6.1-check',
+          stem: 'Discovery notes for a claims triage agent say: "Must give the same triage decision for the same claim every time, for audit." The design uses free-text reasoning followed by a decision. What is the best resolution?',
+          options: [
+            { id: 'a', text: 'Set temperature to zero and promise the client identical outputs for every claim that is resubmitted.' },
+            { id: 'b', text: 'Explain that model outputs are probabilistic and remove the audit requirement from the agreed scope.' },
+            { id: 'c', text: 'Commit to an identical decision field, stored per claim version.' },
+            { id: 'd', text: 'Accept the requirement as written and add human review of every triage decision to ensure consistency.' },
+          ],
+          correct: 'c',
+          why: 'The audit need is a consistent, reproducible decision, which a structured decision field stored per claim version provides without promising identical prose. Temperature zero is the tempting answer but does not guarantee identical outputs across runs or model versions.',
+        },
+        related: { architectLessons: ['4.3', '5.5'], devLessons: ['dev-model-selection', 'dev-tokens-context'] },
+      },
+      {
+        id: 'ccarp-6.2',
+        explanation: `An architecture decision record (ADR) captures a significant decision, its context, the options considered, the consequences and, for Claude systems especially, the **residual risk**. The objective asks you to evaluate a draft ADR against a **stakeholder constraint it fails to address** and pick the revision that makes the trade-off and residual risk explicit **without overstating certainty about model behaviour**.
+
+A good ADR for a Claude system contains:
+
+- **Context:** the problem, constraints and the stakeholders whose requirements bind (security, legal, operations, finance).
+- **Decision:** what was chosen, precisely (model tier, surface, runtime, pattern, controls).
+- **Options considered:** with the reason each was rejected against the stated constraints.
+- **Consequences and trade-offs:** what the decision costs (features, latency, ownership, money) and who bears it.
+- **Residual risk:** what can still go wrong, how likely based on evidence, how it is detected and mitigated, and who accepted it.
+- **Evidence:** evaluation results, pilot data, and their limits (sample size, distribution covered).
+- **Review triggers:** conditions that reopen the decision (model deprecation, new regulation, volume change, evaluation regression).
+
+Common gaps the exam targets: the draft does not address a named stakeholder's constraint at all (security asked about data custody; the ADR discusses only cost); it presents a trade-off as free; or it makes **unqualified claims about model behaviour** ("the model will always refuse out-of-scope requests", "hallucinations are eliminated by RAG"). Model behaviour should be stated as measured rates on defined evaluations, with the controls that handle the remaining cases.
+
+The right revision is specific. It adds the missing constraint and how the decision handles it, states the residual risk with its evidence and mitigation, names who accepted it, and replaces absolute claims with measured ones. It does not pad the ADR with generic risks or reverse a sound decision just to remove all risk.`,
+        example: `**Draft ADR excerpt (customer-email drafting assistant) and the CISO's comment.**
+
+\`\`\`text
+Decision: Use the agent to draft and send replies automatically for
+  "simple" emails (order status, delivery dates).
+Consequences: 40% reduction in handling time. The model will not include
+  other customers' data because it only sees the current thread.
+CISO comment: "How do we know auto-sent emails can't leak another
+  customer's information? What happens if classification is wrong?"
+\`\`\`
+
+**Revised.**
+
+\`\`\`text
+Consequences: Estimated 40% reduction in handling time (pilot, 3 weeks,
+  6,100 emails).
+Residual risk: Cross-customer data exposure. The drafting agent's tools
+  are scoped to the thread's verified customer ID (enforced server-side),
+  so other customers' records are not retrievable. Misclassification of a
+  complex email as "simple" occurred in 1.8% of pilot emails (95% CI
+  1.5-2.2%); these are sent with an incorrect but non-sensitive answer.
+  Mitigation: auto-send only when classifier and rule checks agree; daily
+  sample review of 100 sent emails; customers can reply to reach a human.
+Accepted by: Head of Customer Operations; reviewed by CISO.
+Review trigger: misclassification > 3% in weekly sample, or model change.
+\`\`\``,
+        mistake: `**Mistake:** writing the ADR as advocacy: benefits quantified, risks omitted or dismissed with absolute claims about what the model will or will not do.
+
+**Why it is tempting:** ADRs are often written to win approval, and confident language reads as competence.
+
+**How to recognise it:** a stakeholder's question is not answered anywhere in the document; words like "will never", "eliminates" or "guarantees" describe model behaviour; no evidence, owner or review trigger for residual risk.
+
+**Fix:** address each binding stakeholder constraint explicitly, state residual risk as measured rates with mitigation and an owner who accepted it, and add review triggers.`,
+        keyPoints: [
+          'An ADR must address every binding stakeholder constraint, not just the author’s priorities.',
+          'Make trade-offs explicit: what the decision costs and who bears it.',
+          'State model behaviour as measured rates on defined evaluations, never as guarantees.',
+          'Record residual risk with evidence, mitigation, the accepting owner and review triggers.',
+        ],
+        check: {
+          id: 'ccarp-6.2-check',
+          stem: 'A draft ADR says: "Retrieval grounding eliminates hallucination, so no human review is needed." Legal requires that wrong advice to customers be rare and correctable. Which revision should the architect make?',
+          options: [
+            { id: 'a', text: 'Keep the decision and add a sentence noting that Claude is among the most accurate models available today.' },
+            { id: 'b', text: 'Report the measured unsupported-claim rate, its mitigation, the correction route and the owner.' },
+            { id: 'c', text: 'Reverse the decision and require human review of every response before it is sent to any customer.' },
+            { id: 'd', text: 'Remove the hallucination sentence entirely so the ADR makes no claim about model accuracy at all.' },
+          ],
+          correct: 'b',
+          why: 'The revision replaces an absolute claim with evidence and makes the residual risk, its mitigation and its owner explicit, which answers legal’s constraint. Deleting the sentence is tempting but leaves legal’s question unanswered; full review may be unnecessary if measured rates are acceptable.',
+        },
+        related: { architectLessons: ['5.5', '5.6'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccarp-6.3',
+        explanation: `A Claude system entering operation is handed to a team that did not build it: platform operations, an SRE group, a client's IT department. The objective asks you to find the **missing assumption, dependency or runbook element** that would block that team, and to specify the documentation that closes the gap.
+
+A complete handoff package for a Claude system covers more than a conventional service:
+
+- **Architecture and data flow:** components, where data goes (including logs, traces, caches and memory stores), trust boundaries.
+- **Dependencies:** model identifiers in use (pinned snapshots) and their deprecation and retirement dates; deployment surface and region; rate limits and quotas and who can raise them; MCP servers, Skills and external APIs with their owners; secrets *locations* and rotation owners (never the secrets themselves).
+- **Assumptions:** traffic volume and mix, languages, document types, corpus freshness and re-indexing schedule, user population. Operations needs to know when reality has drifted outside what was designed and evaluated.
+- **Quality operations:** the evaluation suite, how to run it, current baselines and release thresholds; how prompts and configuration are versioned and changed; who approves changes.
+- **Observability:** dashboards, metrics (tool error rates, stop reasons, cost per task, escalation rate), alert thresholds and what each alert means.
+- **Runbooks** for Claude-specific incidents: provider outage or overload (fallback and degraded mode), rate-limit exhaustion, cost spike or runaway loop, quality regression after an upstream change, suspected prompt injection or data exposure, model deprecation notice. Each should say how to detect, contain, decide and roll back.
+- **Ownership and escalation:** who to call for the model integration, the data sources and the business process.
+
+To find the gap, walk through a realistic first-month event (a model deprecation email, a cost alert, a complaint about a wrong answer) and ask whether the receiving team could handle it from the package alone. The missing element is usually the one that makes such an event unanswerable: an undocumented dependency, an unstated assumption or an incident type with no runbook.`,
+        example: `**Handoff checklist for a multilingual returns-support agent, reviewed against a first-month scenario.**
+
+\`\`\`text
+Present: architecture diagram, dashboards, on-call rota, prompt repo,
+         eval suite (EN/DE/FR) + baseline, outage runbook, secrets
+         locations and rotation owners.
+Scenario A: "Model deprecation notice received; retirement in 90 days."
+  -> Package lists "Claude (latest)" with no snapshot ID or dates; the
+     team cannot tell whether the notice applies.        GAP: dependency
+Scenario B: "Spanish market launches next month."
+  -> Nothing states the agent was evaluated only on EN/DE/FR.
+                                                         GAP: assumption
+Scenario C: "Weekly cost doubles; one tenant's sessions average 60 turns."
+  -> No runbook for runaway loops or per-tenant caps.     GAP: runbook
+Documentation to add: model inventory (snapshot IDs, surface, region,
+  deprecation and retirement dates, migration owner); design assumptions
+  with the evaluated languages and volume; cost-spike/runaway-loop runbook
+  with per-session turn caps and kill switch.
+\`\`\``,
+        mistake: `**Mistake:** handing over a conventional service package (diagram, deployment steps, generic outage runbook) and assuming the model is "just another API".
+
+**Why it is tempting:** the team's standard handoff template exists and passes review.
+
+**How to recognise it:** no model identifiers or retirement dates; no statement of evaluated languages, volumes or document types; no evaluation suite instructions; no runbooks for quality regression, cost spikes or injection incidents.
+
+**Fix:** walk realistic first-month events through the package, and add the missing model inventory, design assumptions, evaluation operations and Claude-specific runbooks.`,
+        keyPoints: [
+          'Document model identifiers, surface, region, quotas and deprecation dates as dependencies.',
+          'State design assumptions (volume, languages, document types, corpus freshness) so drift can be recognised.',
+          'Hand over the evaluation suite, baselines and the change process for prompts and configuration.',
+          'Include runbooks for Claude-specific incidents: overload, cost spikes, quality regression, injection, deprecation.',
+        ],
+        check: {
+          id: 'ccarp-6.3-check',
+          stem: 'An operations team receives a document-extraction system. Two months later a vendor changes its invoice layout and accuracy drops, but the team cannot tell whether results are still acceptable. Which handoff element was missing?',
+          options: [
+            { id: 'a', text: 'The evaluation suite, its baselines and how to run it.' },
+            { id: 'b', text: 'An outage runbook explaining how to switch the system to a fallback region during provider incidents.' },
+            { id: 'c', text: 'The architecture diagram showing how the extraction service connects to the finance ledger.' },
+            { id: 'd', text: 'The on-call rota listing which engineers are responsible for the system outside of business hours.' },
+          ],
+          correct: 'a',
+          why: 'Judging whether accuracy is still acceptable requires the evaluation suite, its baselines and its thresholds, which the team lacked. The outage runbook is tempting as a runbook element, but the problem is a quality regression, not an availability incident.',
+        },
+        related: { architectLessons: ['3.6'], devLessons: ['dev-evals', 'dev-accelerators'] },
+      },
+    ],
+  },
+  // ───────────────────────────── Domain 7 ─────────────────────────────
+  {
+    id: 'ccarp-d7',
+    exam: 'ccar-p',
+    domain: 7,
+    title: 'Developer Productivity and Operational Enablement',
+    intro: `Domain 7 (8% of scored items) covers rolling Claude Code and the Claude Agent SDK out beyond one team: packaging a proven workflow as a plugin and distributing it through a marketplace with managed settings, configuring permission modes, hooks, subagents and headless operation within safety guardrails, and keeping humans accountable for AI-generated code.
+
+The architect's question throughout is which controls must be enforced centrally (because a workflow may run unattended or in CI) and which can be left to teams. Distractors tend to rely on documentation or individual discipline where enforcement is required, or to lock everything down so tightly that the workflow stops being useful.`,
+    sources: ['guide-ccarp', 'cc-plugins', 'cc-settings', 'cc-iam', 'cc-hooks', 'cc-subagents', 'cc-skills', 'cc-headless', 'cc-github-actions', 'sdk-permissions', 'sdk-hooks', 'sdk-subagents', 'cc-security'],
+    notes: [
+      { date: NOTE_DATE, text: 'Claude Code and Agent SDK configuration changes frequently. The permission modes listed in the exam guide (default, acceptEdits, plan, auto, dontAsk, bypassPermissions) are taught here by their documented intent; exact behaviour (for example how auto mode decides, or which actions dontAsk denies), managed-settings keys (such as options restricting marketplaces, hooks or bypass mode), plugin manifest fields and CLI flags should be checked against current Claude Code documentation before relying on them.' },
+    ],
+    objectives: [
+      {
+        id: 'ccarp-7.1',
+        explanation: `A workflow that works well on one team (a code-review command, a release checklist Skill, a security-scanning hook, a subagent for migrations, an MCP connection to the issue tracker) becomes an organisational asset only if it can be distributed, updated and governed. Claude Code provides three mechanisms that play different roles.
+
+**Plugins** package the workflow's parts together: Skills, slash commands, subagent definitions, hooks and MCP server configuration. A plugin is versioned as a unit, so teams get a consistent, tested combination rather than copying files.
+
+**Marketplaces** are catalogues of plugins (typically a repository with a manifest) that users or administrators add, so teams can discover, install and update plugins. An internal marketplace is the organisation's distribution channel and its review point: what gets in has been reviewed.
+
+**Managed settings** are deployed by administrators at a level users and projects cannot override. They are where *enforced* controls live: permission deny rules (for example on reading secrets files or running destructive commands), restrictions on which marketplaces or MCP servers may be used, whether bypass-style permission modes are allowed, and required hooks.
+
+The architectural decision is **what to enforce centrally and what to leave to teams**. Enforce centrally anything whose failure is a security, compliance or safety incident, especially for workflows that will run **unattended** (in CI, scheduled jobs or autonomous modes) where no human sees a prompt: deny rules on secrets and production credentials, network and MCP allowlists, prohibition of unrestricted modes outside sandboxes, mandatory audit or scanning hooks. Leave to teams what reflects local practice: coding conventions, optional Skills, project-specific commands and subagents, as long as they operate within the central limits.
+
+A good rollout also versions the plugin, pins or controls updates for unattended pipelines (so a plugin update does not silently change CI behaviour), and documents the plugin's assumptions (required tools, environment variables, permissions).`,
+        example: `**Rollout plan: the payments team's "safe-migration" workflow to 30 teams.**
+
+\`\`\`text
+Plugin: safe-migration v1.4
+  skills/      migration-planning (procedure + checklists)
+  commands/    /migration-plan, /migration-verify
+  agents/      schema-reviewer (read-only tools)
+  hooks/       PreToolUse: block DROP/TRUNCATE against non-local DBs
+  .mcp.json    issue-tracker server (OAuth, token via env var)
+Distribution: internal marketplace "eng-approved", reviewed by platform
+  security; CI pipelines pin plugin version.
+Managed settings (central, not overridable):
+  - deny Read on **/.env*, **/secrets/**
+  - only "eng-approved" marketplace allowed
+  - bypassPermissions disabled outside the CI sandbox image
+  - DB-safety hook required in all repos
+Left to teams: migration naming conventions, extra team commands,
+  whether to use the schema-reviewer subagent locally.
+\`\`\``,
+        mistake: `**Mistake:** distributing a workflow by sharing a README and a folder of files to copy, or putting every preference into managed settings.
+
+**Why it is tempting:** copying files is quick; locking everything down feels safe.
+
+**How to recognise it:** teams run divergent copies with different hooks; security-critical rules live in a project file a team can edit; CI uses whatever plugin version is latest; or teams cannot add their own commands because everything is centrally fixed.
+
+**Fix:** package as a versioned plugin, distribute through a reviewed internal marketplace, enforce safety-critical controls in managed settings (especially for unattended runs), pin versions in CI, and leave conventions and optional components to teams.`,
+        keyPoints: [
+          'Plugins bundle Skills, commands, subagents, hooks and MCP configuration as one versioned unit.',
+          'An internal marketplace is the distribution and review point for approved plugins.',
+          'Managed settings hold controls that teams cannot override: deny rules, allowlists, mode restrictions, required hooks.',
+          'Enforce centrally what must hold when workflows run unattended; leave local conventions to teams.',
+        ],
+        check: {
+          id: 'ccarp-7.1-check',
+          stem: 'A code-migration plugin will run nightly in CI across 50 repositories without human supervision. Which control must be enforced through managed settings rather than left in each repository’s project settings?',
+          options: [
+            { id: 'a', text: 'The preferred naming convention for the migration files that each team creates in its own repository.' },
+            { id: 'b', text: 'Which optional team-specific slash commands are installed alongside the migration plugin in each repository.' },
+            { id: 'c', text: 'Deny rules on secrets and destructive commands.' },
+            { id: 'd', text: 'The wording of the commit messages that the migration workflow writes when it opens a pull request.' },
+          ],
+          correct: 'c',
+          why: 'Unattended runs have no human to catch a dangerous action, so safety-critical deny rules must be centrally enforced and not editable per repository. Optional commands are the tempting distractor because they affect what runs, but they are local choices within central limits.',
+        },
+        related: { architectLessons: ['3.2', '3.1', '2.4', '1.5'], devLessons: ['dev-claude-code-extensions', 'dev-accelerators'] },
+      },
+      {
+        id: 'ccarp-7.2',
+        explanation: `Claude Code and the Claude Agent SDK share a configuration model: permission modes, allow and deny rules, hooks, subagent definitions and headless operation. The objective asks you to configure them so a team workflow runs **within stated safety and automation guardrails**.
+
+**Permission modes** set the default stance:
+
+- **default:** asks the user before using tools that need permission.
+- **acceptEdits:** automatically accepts file edits while still asking for other actions such as commands; suits interactive work where edits are reviewed in version control.
+- **plan:** read-only exploration and planning without edits or commands; suits analysis or design review.
+- **auto:** lets the tool approve actions it judges safe and route riskier ones for stronger checks, reducing prompts in supervised sessions.
+- **dontAsk:** does not prompt; anything not pre-approved by allow rules is denied. Suits headless runs where nobody is present to answer a prompt.
+- **bypassPermissions:** skips permission checks entirely; appropriate only inside isolated, disposable sandboxes with no access to secrets or production.
+
+**Allow and deny rules** refine any mode: allow specific tools or command patterns (run the test suite, read the repo) and deny dangerous ones (network fetches, reading secrets, force pushes). Deny rules should win over allows.
+
+**Hooks** add deterministic enforcement and automation around tool calls: a pre-tool hook can block or modify a call (refuse writes outside the workspace, block commands against production hosts); a post-tool hook can run formatters or record audit events.
+
+**Subagent definitions** give each delegated role its own prompt and restricted tool list (a read-only reviewer, a test-runner that can execute but not edit).
+
+**Headless or CI operation** runs non-interactively (print mode in Claude Code or the SDK in your service) with structured output, a turn limit and an explicit tool allowlist. Because no human can answer a prompt, the configuration must make every decision in advance: allow what the job needs, deny everything else, and enforce invariants with hooks.
+
+Choose the least permissive mode that lets the workflow run, then add allows for the specific needs.`,
+        example: `**Team workflow: nightly dependency-update job in CI that edits manifests, runs tests and opens a pull request. Guardrails: no network except the package registry, no access to deployment credentials, never push to main.**
+
+\`\`\`text
+Runtime: Claude Code headless in an ephemeral CI container
+  claude -p "<update task prompt>" --output-format json --max-turns 40
+Permission mode: dontAsk (unapproved actions are denied, not prompted)
+Allow:  Read, Edit, Grep, Glob,
+        Bash(npm install:*), Bash(npm test:*), Bash(git checkout -b:*),
+        Bash(git commit:*), Bash(git push origin deps/*:*), Bash(gh pr create:*)
+Deny:   Read(**/.env*), Read(**/deploy/credentials/**), WebFetch,
+        Bash(git push origin main:*), Bash(curl:*)
+Hooks:  PreToolUse on Bash -> reject any command containing "--force" or
+        targeting refs other than deps/*
+Subagent: test-triage (Read, Grep, Bash(npm test:*) only) to analyse
+        failures before deciding whether to revert a bump
+\`\`\`
+
+Why not bypassPermissions? The container holds a repository token; skipping checks would let any injected instruction in a package changelog push anywhere the token allows.`,
+        mistake: `**Mistake:** running unattended jobs in bypassPermissions (or default mode, which stalls waiting for prompts), or relying on prompt instructions such as "never push to main".
+
+**Why it is tempting:** bypass makes the job "just work"; default mode is the familiar interactive setting; instructions are easy to write.
+
+**How to recognise it:** CI jobs hang on permission prompts or run with every check disabled; the protection against destructive actions exists only in the task prompt; subagents inherit the full tool set.
+
+**Fix:** use a non-prompting, deny-by-default mode for headless runs with explicit allows, deny rules for dangerous actions, hooks for invariants that must hold, restricted subagent tools, and reserve bypass for isolated sandboxes without sensitive access.`,
+        keyPoints: [
+          'Pick the least permissive mode that lets the workflow run: plan for analysis, acceptEdits or auto for supervised work, dontAsk for headless runs.',
+          'bypassPermissions belongs only in isolated, disposable sandboxes with no sensitive access.',
+          'Allow rules grant specific needs; deny rules block dangerous actions; hooks enforce invariants deterministically.',
+          'Headless runs must decide everything in advance: tool allowlist, turn limit, structured output.',
+        ],
+        check: {
+          id: 'ccarp-7.2-check',
+          stem: 'A team wants Claude to analyse a large legacy module and propose a refactoring approach for an architecture review, without changing any files or running commands. Which configuration fits?',
+          options: [
+            { id: 'a', text: 'acceptEdits mode, with an instruction in the prompt telling Claude not to modify any files.' },
+            { id: 'b', text: 'plan mode.' },
+            { id: 'c', text: 'bypassPermissions mode in the developer’s own workspace, so that the analysis runs uninterrupted.' },
+            { id: 'd', text: 'dontAsk mode with Bash allowed, so Claude can run the test suite while it analyses the module.' },
+          ],
+          correct: 'b',
+          why: 'Plan mode is designed for read-only exploration and proposals without edits or commands, which matches the constraint exactly. acceptEdits with an instruction is tempting, but it relies on the prompt to prevent edits the mode would auto-accept; allowing Bash breaks the no-commands rule.',
+        },
+        related: { architectLessons: ['3.4', '3.6', '1.5', '1.3'], devLessons: ['dev-claude-code-extensions'] },
+      },
+      {
+        id: 'ccarp-7.3',
+        explanation: `AI-assisted development changes who types the code, not who is responsible for it. The objective asks you to analyse a team's review and accountability process and identify the control that **preserves human ownership** of AI-generated code.
+
+Ownership means a named person understands the change, decided it should be merged and answers for its consequences. Processes erode this in predictable ways:
+
+- **Volume outpaces review.** Agents produce large pull requests quickly; reviewers skim and approve. Approval becomes a formality.
+- **AI reviewing AI.** An automated reviewer (possibly the same model or even the same session that wrote the code) is treated as the approval. Automated review is a valuable *additional* check, especially with an independent instance, but it does not make anyone accountable.
+- **Unattended merges.** Agents in CI open and merge pull requests, or auto-merge on green tests, so no human decision happens at all.
+- **Diffuse authorship.** Nobody can say who requested the change, who reviewed it or whether it was generated, so incidents cannot be traced.
+
+Controls that preserve ownership:
+
+1. **Required human approval** on protected branches by someone other than the requester, enforced by repository settings, with agent identities unable to approve or merge.
+2. **A named human owner** for every AI-generated change: the person who requested or opened it is accountable and attests they have reviewed and understood it.
+3. **Reviewable change size:** limits or guidance that keep generated changes small enough to review properly, with plan or design review before large changes.
+4. **Traceability:** commit or pull-request attribution showing AI assistance, linked to the request, so audits and incident reviews can reconstruct decisions.
+5. **Supporting automation:** tests, static analysis, security scanning and independent AI review that inform, not replace, the human decision.
+
+When choosing among options, prefer the control that ensures a human decision is required and recorded at merge time. Controls that only add more automated checking, or that rely on policy statements without enforcement, do not preserve ownership on their own.`,
+        example: `**Team process review: platform team after adopting agentic coding.**
+
+\`\`\`text
+Observed (last 30 days)
+- 412 merged PRs; 71% generated mostly by Claude Code sessions
+- Median review time for PRs over 800 lines: 4 minutes
+- 38 PRs approved by the "ai-review" bot account only (branch rule
+  counts any approval)
+- Incident INC-2291: config change merged at 02:10 by a scheduled agent
+  job with auto-merge on green CI; no human saw it
+Controls adopted
+1 Branch protection: one approval from a human code owner required; bot
+  and agent accounts cannot approve or merge
+2 Scheduled agent jobs may open PRs but never enable auto-merge
+3 PR template: "Owner" field (requesting engineer) + checkbox "I have read
+  and understood every change in this PR"; AI assistance noted in commit
+  trailers
+4 PRs over 400 changed lines need a linked plan reviewed beforehand
+5 Independent AI review stays as an advisory check
+\`\`\``,
+        mistake: `**Mistake:** treating an AI review bot, passing tests or a written policy as sufficient accountability for AI-generated code.
+
+**Why it is tempting:** automated checks scale with AI output volume, and policies are easy to publish.
+
+**How to recognise it:** bot approvals satisfy branch protection; agents can merge; large generated PRs receive minutes of review; incident reviews cannot name who approved a change.
+
+**Fix:** require and enforce a human approval at merge by a named owner who attests understanding, block agent accounts from approving or merging, keep changes reviewable in size, and record AI assistance; keep automated review as an advisory layer.`,
+        keyPoints: [
+          'AI changes who writes the code, not who owns it: a named human must approve and answer for every merge.',
+          'Enforce human approval with repository controls; agent and bot accounts must not approve or merge.',
+          'Keep generated changes reviewable in size, with plan review for large changes.',
+          'Independent AI review, tests and scanners inform the human decision but never replace it.',
+        ],
+        check: {
+          id: 'ccarp-7.3-check',
+          stem: 'A team lets a separate Claude instance review every agent-written pull request; its approval satisfies branch protection. Tests must pass. Which change best preserves human ownership of merged code?',
+          options: [
+            { id: 'a', text: 'Replace the reviewing instance with a larger model tier so that reviews catch more defects.' },
+            { id: 'b', text: 'Raise the required test-coverage threshold so that agent-written changes are verified more thoroughly.' },
+            { id: 'c', text: 'Require a named human code owner’s approval; bots cannot approve.' },
+            { id: 'd', text: 'Publish a team policy stating that engineers remain responsible for any code produced by the agents.' },
+          ],
+          correct: 'c',
+          why: 'An enforced human approval by a named owner is the control that makes a person decide and answer for each merge. A published policy is tempting because it states the right principle, but without enforcement bot approvals still merge code no human has reviewed.',
+        },
+        related: { architectLessons: ['4.6', '3.6'], devLessons: ['dev-claude-code-extensions', 'dev-security'] },
+      },
+    ],
+  },
 ];
