@@ -1,4 +1,4 @@
-# CCAR-F Prep
+# Claude Cert Prep
 
 Independent exam preparation for **Claude Certified Architect – Foundations (CCAR-F)**, with the
 **Claude Certified Developer – Foundations** path as a companion. Not affiliated with or endorsed by
@@ -26,16 +26,22 @@ The default port is 4317. `PORT=8080 bun run dev` changes it; if the port is tak
 
 ## What's inside
 
-| Area | Content |
-| --- | --- |
-| Architect path | 30 lessons (one per task statement 1.1–5.6): concept → worked example → design comparison → common mistake → labelled exercise → 3-item closed-book check → review cards → targeted practice |
-| Case studies | 6 guided cases (one per scenario family), 4 decisions each, walkthrough revealed after you choose |
-| Question bank | 256 original questions in 244 question families (12 close variants), 59 multiple-response; every one of the guide's 240 Knowledge/Skills bullets is mapped to a lesson section and assessed |
-| Full exam | 60 questions, 120 min, 4 of 6 scenarios grouped by scenario, domain counts 16/11/12/12/9 |
-| Developer companion | 5 courses in official order with their public objectives; each objective links to an Architect lesson or one of 11 original companion lessons; 9-item prerequisite diagnostic, 9 refreshers |
-| Links | Official exam resources, free Anthropic courses, key docs, third-party study guides, practice exams, YouTube videos |
+Use the **exam dropdown** in the top bar to switch between the five Claude certifications, in program order:
+
+| # | Exam | Guide used | Items | Study material | Practice bank |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Associate – Foundations (CCAO-F) | v1.1, effective Dec 7, 2026 | 70 (60 scored) | 6 domain study guides, 21 objectives | 152 questions |
+| 2 | Developer – Foundations (CCDV-F) | v1.1, effective Dec 7, 2026 | 70 (60 scored) | 8 domain study guides, 24 objectives + Developer path companion | 156 questions |
+| 3 | Developer – Professional (CCDV-P) | v1.0, effective Nov 2026 | 70 (60 scored) | 8 domain study guides, 25 objectives | ~156 questions |
+| 4 | Architect – Foundations (CCAR-F) | v1.1, effective Nov 2026 | 60 | 30 lessons, 6 case studies, 240 guide bullets mapped | 256 questions |
+| 5 | Architect – Professional (CCAR-P) | v1.1, effective Dec 7, 2026 | 70 (60 scored) | 7 domain study guides, 39 objectives | ~154 questions |
+
+Every exam has an overview with the official facts and blueprint, study material, practice by domain/objective with immediate feedback, timed full-length practice exams (answer elimination, flags, navigator, review, explain-my-mistake feedback), results by domain and objective, a Links page (official guides, courses, study guides, practice exams, YouTube videos) and a Coverage page. Practice exams for the 70-item exams use 70 scored items so pacing matches; the real exams include 10 unscored items.
 
 ## How exams are built
+
+CCAR-F uses the scenario-combination builder below. The other exams have no scenario bank, so `buildWeightedForm` picks each domain's share of the 70 items (largest-remainder rounding of the official weights), preferring never-seen families, then the least recently seen; the first two forms for a new learner share no family.
+
 
 `src/engine/builder.ts` runs a seeded min-cost-flow over (scenario × domain) cells:
 

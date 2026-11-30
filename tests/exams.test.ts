@@ -112,3 +112,17 @@ describe('store and migration', () => {
     expect(s.previewForm('y').questionIds.length).toBe(60);
   });
 });
+
+test('multiple-response items do not give away answers by length (≤15% per exam, near chance)', () => {
+  const all = [...QUESTIONS, ...EXAM_QUESTIONS].filter((q) => q.type === 'multi');
+  const byExam = new Map<string, { n: number; bad: number }>();
+  for (const q of all) {
+    const k = q.selectCount;
+    const sorted = [...q.options].sort((a, b) => b.text.length - a.text.length);
+    const bad = sorted.slice(0, k).every((o) => o.correct) && sorted[k - 1].text.length > sorted[k].text.length;
+    const e = byExam.get(q.exam ?? 'ccar-f') ?? { n: 0, bad: 0 };
+    e.n++; if (bad) e.bad++;
+    byExam.set(q.exam ?? 'ccar-f', e);
+  }
+  for (const [ex, e] of byExam) expect(e.bad / e.n, ex).toBeLessThanOrEqual(0.15);
+});
