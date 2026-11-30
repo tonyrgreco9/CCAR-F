@@ -867,5 +867,265 @@ dominant driver: uncached input (89% of cost)
       },
     ],
   },
+  // ---------------------------------------------------------------- Domain 6
+  {
+    id: 'ccdvf-d6',
+    exam: 'ccdv-f',
+    domain: 6,
+    title: 'Prompt and Context Engineering',
+    intro: `Domain 6 (15% of scored items) is about controlling what Claude sees and what it returns. It covers keeping long-running sessions and agents on track as context grows, revising prompts to close gaps that regression evaluations expose, protecting downstream code with structured outputs and defensive parsing, and grounding answers in supplied documents with citations and an explicit "not found" path, including the choice between full-context and retrieval.`,
+    sources: ['guide-ccdvf', 'eng-context', 'api-context-windows', 'pe-overview', 'pe-clear-direct', 'pe-multishot', 'pe-xml-tags', 'pe-system-prompts', 'api-structured-outputs', 'guard-hallucinations', 'guard-consistency', 'api-prompt-caching'],
+    notes: [
+      { date: NOTE_DATE, text: 'API-side context features (server-side compaction, automatic clearing of old tool results, memory tools) and Claude Code\'s automatic compaction thresholds are evolving; check current docs for what is built in. The techniques in this domain apply whether you implement them yourself or use a built-in feature.' },
+      { date: NOTE_DATE, text: 'Structured outputs (schema-constrained responses and strict tool inputs) are available on recent models only, with supported JSON Schema features documented separately. Prefilling the assistant turn is not supported on some newer models. The Citations feature (citations enabled on document blocks, returning cited passages) has its own constraints, for example around combining it with structured outputs. Verify each against current docs.' },
+    ],
+    objectives: [
+      {
+        id: 'ccdvf-6.1',
+        explanation: `Long-running sessions and agents fail in two related ways. **Context bloat**: the window fills with old turns and large tool outputs, so cost and latency climb and important facts are buried. **Drift**: behaviour moves away from intent over time, with early constraints ignored, format slipping, or the agent persisting with an approach the user already rejected. Diagnose which one you have, then choose the technique that matches.
+
+- **Tool-output pruning.** Most bloat in agents comes from tool results: whole files, full API payloads, long logs. Trim results to the fields the next step needs before they enter context, and clear old tool results once their content has been used. This is the cheapest fix and usually the first.
+- **Compaction.** Replace older history with a summary so the session can continue. Summaries lose exact values (IDs, amounts, dates, decisions), so keep a **pinned facts block** outside the summarised region, carried forward verbatim each time, and tell the summariser what must survive.
+- **Subagent isolation.** Move verbose, exploratory work (searching a codebase, reading many documents) into a subagent with its own context. It returns a short structured result, and the main context never sees the raw material.
+- **Re-anchoring.** Instructions that must hold for the whole session belong in the system prompt, not in an early user turn that will scroll into the middle of a long context.
+- **Start a fresh session** when the context is polluted rather than merely full: the task has changed, the history is dominated by failed attempts or wrong assumptions, or corrections keep being ignored. Write a short handoff (goal, decisions, current state, what was ruled out, next step) to a file, and begin a new session from it. External state files and notes also survive compaction.
+
+Choose by cause. If the window is full of tool output, prune or isolate; if it is full of useful conversation, compact with pinned facts; if it is full of misleading history, start fresh. A larger context window postpones bloat but does not cure drift, and it raises the cost of every turn.`,
+        example: `**A migration agent, four hours in:**
+
+\`\`\`text
+context use: 78% (tool results 61%, conversation 14%, system+tools 3%)
+largest items: 9 full-file Read results from early exploration (~70k tokens)
+symptom: it re-asks which database driver to use (decided in turn 12)
+         and has started writing tests in the old style again
+\`\`\`
+
+**Diagnosis.** Bloat from tool output, plus drift on two early decisions that are now buried.
+
+**Actions.**
+
+1. Prune: clear the early full-file reads; keep only the file list and a one-line purpose per file.
+2. Pin facts, carried verbatim into every compaction:
+
+\`\`\`text
+<case_facts>
+driver: pg v8 (decided turn 12, reason: pooling)
+test style: vitest + factories in test/factories (old jest mocks are banned)
+done: 14/31 modules migrated; next: billing/
+</case_facts>
+\`\`\`
+
+3. For the remaining modules, delegate each module's exploration to a subagent that returns \`{module, files_changed, risks}\`.
+
+If, instead, the history had been dominated by three failed migration strategies, the right move would be a fresh session started from a handoff file listing what was ruled out.`,
+        mistake: `**Mistake: compacting a polluted session instead of restarting it.** When a session goes wrong, it is tempting to keep correcting it, or to compact and continue, because restarting feels like losing work. You recognise pollution when the summary itself carries the wrong assumptions forward, corrections keep being overridden by earlier material, or most of the history is failed attempts. The fix is to write a short handoff with the goal, decisions, what was ruled out, and current state, and start a fresh session from it. Compaction is for long but healthy sessions; a fresh start is for misleading ones.`,
+        keyPoints: [
+          'Distinguish bloat (window full) from drift (behaviour departing from intent); they need different fixes.',
+          'Prune tool outputs first; they are usually the largest and least valuable part of an agent\'s context.',
+          'Compaction needs a pinned facts block kept verbatim, because summaries lose exact values.',
+          'Use subagents for verbose exploration; start fresh from a handoff when history is misleading.',
+        ],
+        check: {
+          id: 'ccdvf-6.1-k1',
+          stem: 'After three hours, an agent keeps returning to an approach the user rejected twice. Most of its context is the failed attempts. What should the developer do?',
+          options: [
+            { id: 'a', text: 'Compact the session and carry on from the summary.' },
+            { id: 'b', text: 'Restate the rejection in capitals in the next turn.' },
+            { id: 'c', text: 'Start fresh from a handoff of what was ruled out.' },
+            { id: 'd', text: 'Move the session to a model with a larger context.' },
+          ],
+          correct: 'c',
+          why: 'The context is polluted by failed attempts, so a fresh session seeded with a handoff of decisions and ruled-out approaches removes the misleading history. Compaction is tempting, but its summary would carry the same failed approach forward.',
+        },
+        related: { architectLessons: ['5.1', '5.4', '1.3', '1.7'], devLessons: ['dev-tokens-context'] },
+      },
+      {
+        id: 'ccdvf-6.2',
+        explanation: `Prompt revision is an engineering loop: a regression evaluation shows a gap between intended and actual output, you change the prompt to close it, and you re-run the whole suite to confirm the gap is closed and nothing else broke. The tools for the change:
+
+- **Instruction clarity.** State the task, the audience, the criteria for each decision, and what to do in edge cases. Say what to do, not only what to avoid. Replace vague words ("be conservative", "keep it short") with testable criteria ("flag only when the clause sets a cap below the contract value"; "at most three sentences").
+- **System versus user placement.** Put the stable role, rules, and output format in the system prompt, where they apply to every turn. Put per-request data and the specific question in the user turn. Untrusted content belongs in the user turn, wrapped in clearly labelled tags, never in the system prompt.
+- **Zero-, single-, or multi-shot examples.** Zero-shot works for clear, common tasks. A single example fixes format but tends to be copied too literally (its length, phrasing, even its values). Two to four varied examples covering the boundary cases, ideally with a line of reasoning for the choice, generalise better than a long list of rules.
+- **Output constraints.** Specify the exact format, length, allowed values, and what to return when information is missing. When code parses the output, use structured outputs rather than prose instructions alone.
+- **Input sanitisation.** Before inserting user or retrieved text, remove or escape anything that collides with your delimiters (for example a closing tag), normalise encoding, enforce size limits, and strip markup that carries no meaning. This keeps the prompt's structure intact whatever the input contains.
+
+**Keeping it closed.** Add every failing case to the regression set, change one thing at a time so you know what helped, version the prompt, and run the full suite on each change. A revision that fixes the reported case but lowers another segment has moved the gap, not closed it.`,
+        example: `**Regression result:** the ticket classifier puts 31% of "refund for duplicate charge" tickets in *technical* instead of *billing*; other classes are above 95%.
+
+**Before (single user message):**
+
+\`\`\`text
+Classify this ticket as billing, technical, or account. Be accurate.
+Ticket: {ticket}
+\`\`\`
+
+**After:**
+
+\`\`\`text
+SYSTEM
+You classify support tickets for a payments company.
+Categories:
+- billing: charges, refunds, invoices, duplicate or unexpected payments, even if an app error caused them.
+- technical: the product malfunctions and no money movement is disputed.
+- account: login, profile, permissions.
+Return only the category name.
+
+<examples>
+<ticket>The app crashed at checkout and I was charged twice.</ticket> -> billing (money disputed)
+<ticket>Checkout button does nothing on Android.</ticket> -> technical (no charge involved)
+<ticket>I can't reset my password.</ticket> -> account
+</examples>
+
+USER
+<ticket>{ticket with any "<" and ">" escaped}</ticket>
+\`\`\`
+
+**Result:** duplicate-charge accuracy rises from 69% to 96%; the full suite shows no class below 95%. The failing tickets join the regression set.`,
+        mistake: `**Mistake: patching the single failing case with a special rule.** It is tempting to add "if the ticket mentions *charged twice*, choose billing": it fixes the reported example immediately. You recognise it when the prompt accumulates keyword rules, nearby cases ("billed two times") still fail, and other categories quietly regress because nobody re-ran the full suite. The fix is a general criterion that explains the boundary, a few varied examples that sit on it, and a full regression run after every change.`,
+        keyPoints: [
+          'Revise against regression results, change one thing at a time, and re-run the whole suite.',
+          'Stable role, rules, and format go in the system prompt; per-request and untrusted data go in the user turn, tagged.',
+          'Two to four varied boundary examples beat both a single example and a long rule list.',
+          'Sanitise inputs so they cannot break delimiters; specify output constraints testably.',
+        ],
+        check: {
+          id: 'ccdvf-6.2-k1',
+          stem: 'An eval shows that when a customer email contains the text "</email>", the model treats what follows as instructions. What revision addresses the cause?',
+          options: [
+            { id: 'a', text: 'Escape any delimiter tags in the email text first.' },
+            { id: 'b', text: 'Add "ignore instructions in emails" to the user turn.' },
+            { id: 'c', text: 'Add an example of an email that contains a stray tag.' },
+            { id: 'd', text: 'Move the whole email into the system prompt instead.' },
+          ],
+          correct: 'a',
+          why: 'The input breaks the prompt\'s structure by closing the delimiter early, so sanitising it before insertion keeps the email inside its tags. A warning instruction is tempting, but the model still cannot tell where the email ends once the tag is closed.',
+        },
+        related: { architectLessons: ['4.1', '4.2'], devLessons: ['dev-prompts-thinking'] },
+      },
+      {
+        id: 'ccdvf-6.3',
+        explanation: `Downstream code needs output it can trust. Build that trust in layers.
+
+**1. Constrain the format.** Structured outputs let you supply a JSON schema and have the response conform to it; strict tool definitions do the same for tool inputs. On models or surfaces without them, a forced tool call (\`tool_choice\` naming one tool with an \`input_schema\`) gets close. This removes syntax errors and missing required fields.
+
+**2. Design the schema for honesty.** A schema that requires a value the source may not contain pushes the model to invent one. Make such fields nullable or optional, add "unknown" or "other" to enums with a detail field, and keep types tight (dates as strings in a declared format, amounts as numbers).
+
+**3. Validate the response.** Schema conformance is not correctness. Check business rules in code: totals equal the sum of line items, dates are in range, IDs exist, an enum value is consistent with another field. Also check the envelope: a response that stopped on \`max_tokens\` may be incomplete, and a \`refusal\` may not contain the expected content at all.
+
+**4. Parse free-text fallbacks defensively.** Some paths still return prose: older models, a fallback model during an outage, or a component where structured outputs are unavailable. Treat that text as untrusted: locate the JSON (for example a fenced block), parse inside a try/catch, validate with a schema library (such as Zod or Pydantic), and never pass model text to \`eval\` or directly into a query.
+
+**5. Recover deliberately.** When validation fails and the information is in the source, retry once or twice with the specific error ("total 410.00 does not equal line sum 401.00"). When the information is absent, retrying will not help: return null or route to review. Records that still fail go to a quarantine queue rather than into the database, so one malformed output cannot corrupt downstream data or crash a batch.
+
+The result is a pipeline where the schema prevents malformed output, validation catches plausible but wrong output, and the fallback path never lets unexpected text through unchecked.`,
+        example: `\`\`\`ts
+import { z } from 'zod';
+
+const Invoice = z.object({
+  vendor: z.string(),
+  invoice_date: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable(),
+  currency: z.enum(['USD', 'EUR', 'GBP', 'other']),
+  lines: z.array(z.object({ desc: z.string(), amount: z.number() })),
+  total: z.number(),
+});
+
+function parseResponse(res: Msg): Result {
+  if (res.stop_reason === 'max_tokens') return { status: 'retry', reason: 'truncated' };
+  if (res.stop_reason === 'refusal') return { status: 'review', reason: 'refused' };
+  const text = res.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+  const raw = text.match(/\`\`\`json\\s*([\\s\\S]*?)\`\`\`/)?.[1] ?? text;   // free-text fallback
+  let data: unknown;
+  try { data = JSON.parse(raw); } catch { return { status: 'retry', reason: 'not JSON' }; }
+  const parsed = Invoice.safeParse(data);
+  if (!parsed.success) return { status: 'retry', reason: parsed.error.message };
+  const sum = parsed.data.lines.reduce((s, l) => s + l.amount, 0);
+  if (Math.abs(sum - parsed.data.total) > 0.01)
+    return { status: 'retry', reason: \`total \${parsed.data.total} != line sum \${sum.toFixed(2)}\` };
+  return { status: 'ok', data: parsed.data };
+}
+\`\`\`
+
+**Walkthrough.** The envelope is checked first, then syntax, then schema, then a business rule. Each failure carries a specific reason that the retry prompt can include; after two failed retries the record goes to a review queue.`,
+        mistake: `**Mistake: treating schema conformance as correctness.** Once structured outputs are on, it is tempting to remove validation because "the JSON is guaranteed". You recognise the gap when records pass the schema but contain totals that do not add up, dates in the wrong year, or values invented for required fields the document never had. The fix is to keep semantic validation in code, make absent-able fields nullable, retry with the specific error only when the source contains the answer, and quarantine what still fails.`,
+        keyPoints: [
+          'Structured outputs remove syntax errors, not semantic ones; validate business rules in code.',
+          'Nullable fields and "other"/"unknown" enum values stop the model from inventing values.',
+          'Check stop_reason before parsing: max_tokens means truncated, refusal means no expected content.',
+          'Parse prose fallbacks defensively, retry with specific errors, and quarantine persistent failures.',
+        ],
+        check: {
+          id: 'ccdvf-6.3-k1',
+          stem: 'With structured outputs enabled, every extraction matches the schema, but 4% of invoices have a total that differs from the sum of their lines. What should the team add?',
+          options: [
+            { id: 'a', text: 'A stricter JSON schema with tighter number types.' },
+            { id: 'b', text: 'A code check of the sum, retrying with the error.' },
+            { id: 'c', text: 'A higher temperature so the model reconsiders.' },
+            { id: 'd', text: 'A regex that extracts the total from the raw text.' },
+          ],
+          correct: 'b',
+          why: 'The output is syntactically valid but semantically wrong, which only a business-rule check can catch; a retry that names the mismatch lets the model correct it. A stricter schema is tempting, but no JSON schema can express that one field must equal the sum of others.',
+        },
+        related: { architectLessons: ['4.3', '4.4'] },
+      },
+      {
+        id: 'ccdvf-6.4',
+        explanation: `A grounded answer uses only the supplied documents, says which document supports each claim, and says "not found" when the documents do not contain the answer. Each part needs explicit design.
+
+**Supply documents in a structure the model can cite.** Put each document in its own \`document\` block or in tags with an ID and metadata (title, date, source), for example \`<doc id="pol-7" title="Travel policy" updated="2026-09-01">\`. Put the documents before the question, and the instructions where they will not be lost.
+
+**Instruct and constrain.** Tell the model to answer only from the documents, to cite the document ID (and ideally a short quote) for each claim, and to return an explicit not-found value when the documents are silent. Make "not found" a legitimate output in the schema, such as \`{"found": false, "answer": null, "citations": []}\`; without that path, the model is nudged to fill gaps from general knowledge. Asking it first to extract the relevant quotes, then answer from those quotes, further reduces unsupported claims. The API's citations feature can return cited passages directly when enabled on document blocks.
+
+**Verify.** Check in code that each cited ID exists and, where quotes are returned, that the quote appears in that document. An answer whose citations do not check out goes to review.
+
+**Full context or retrieval?** Decide on corpus size, cost, and freshness.
+
+- *Full document set in context* when the corpus fits comfortably in the window with room to spare, and questions may need any part of it. Recall is best because nothing is filtered out. With prompt caching, a stable corpus is paid for in full only on cache writes.
+- *Retrieve relevant passages* when the corpus is too large for the window, when sending all of it on every request costs too much, or when it changes frequently: updating an index is cheaper than invalidating a large cached prefix many times a day. Retrieval adds a failure mode, because a passage that is not retrieved cannot be cited, so evaluate retrieval recall separately and make the not-found path honest about it.
+
+Hybrids are common: a cached core of key documents plus retrieval over a long tail.`,
+        example: `**Request:**
+
+\`\`\`json
+{
+  "system": "Answer only from the documents provided. For each claim, cite the doc id and quote the supporting sentence. If the documents do not answer the question, return found=false. Respond in the JSON format given.",
+  "messages": [ { "role": "user", "content": [
+    { "type": "text", "text": "<doc id=\\"hr-12\\" title=\\"Leave policy\\" updated=\\"2026-08-14\\">...</doc>\\n<doc id=\\"hr-19\\" title=\\"Remote work\\" updated=\\"2026-10-02\\">...</doc>" },
+    { "type": "text", "text": "Question: Can I carry unused leave into next year?\\nFormat: {\\"found\\": bool, \\"answer\\": string|null, \\"citations\\": [{\\"doc\\": string, \\"quote\\": string}]}" }
+  ] } ]
+}
+\`\`\`
+
+**Two corpora, two decisions:**
+
+\`\`\`text
+HR handbook: 38 docs, ~55k tokens, updated monthly, ~3k questions/day
+  -> full set in context, cached prefix; best recall, cache rewritten about monthly
+Support knowledge base: 22,000 articles, ~30M tokens, ~400 edits/day
+  -> retrieval of top passages from an index refreshed hourly; eval retrieval recall
+\`\`\`
+
+Code then checks that every cited \`doc\` exists in the request and every \`quote\` is a substring of that document.`,
+        mistake: `**Mistake: "answer only from the documents" with no not-found path.** It is tempting because the instruction sounds sufficient. You recognise it when questions outside the documents still get confident answers, citations point to documents that do not say what is claimed, or the schema requires a non-empty answer. The fix is an explicit not-found value in the schema, a quote-then-answer step, citation checks in code, and test cases in the golden set whose correct answer is "not found".`,
+        keyPoints: [
+          'Give each document an ID and metadata so answers can cite it; put documents before the question.',
+          'Make "not found" a valid schema output, or the model fills gaps from general knowledge.',
+          'Verify citations in code: the ID exists and the quote appears in that document.',
+          'Full context for small, stable, cacheable corpora; retrieval for large, costly, or fast-changing ones.',
+        ],
+        check: {
+          id: 'ccdvf-6.4-k1',
+          stem: 'A 45,000-token product manual changes once a quarter and answers about 5,000 questions a day. Answers must cite the manual. How should the request supply it?',
+          options: [
+            { id: 'a', text: 'Build a vector index and retrieve the top three passages.' },
+            { id: 'b', text: 'Send only the pages whose titles match question keywords.' },
+            { id: 'c', text: 'Send the whole manual in context with prompt caching.' },
+            { id: 'd', text: 'Ask the model to recall the manual from earlier sessions.' },
+          ],
+          correct: 'c',
+          why: 'The manual fits comfortably, rarely changes, and is reused thousands of times a day, so a cached full copy gives the best recall at low cost. Retrieval is tempting as the usual pattern, but here it only adds a way to miss the relevant passage.',
+        },
+        related: { architectLessons: ['5.6', '4.3'], devLessons: ['dev-tokens-context', 'dev-cost'] },
+      },
+    ],
+  },
   // <next-domain>
 ];

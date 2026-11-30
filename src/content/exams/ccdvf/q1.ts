@@ -602,4 +602,278 @@ Which TWO changes achieve this? Select TWO.`,
     'The notification must happen every time without depending on the model, and the refund tool is the team\'s own code.',
     'A required side effect of a tool call belongs in code: either inside the tool implementation or in a PostToolUse hook that fires on that tool. Prompts, examples and tool ordering only raise the probability, and forcing a tool on every request breaks the agent.',
     ['sdk-hooks', 'eng-writing-tools']),
+
+  // ───────────────────────── ccdvf-1.3 Agent Pattern Diagnosis ─────────────────────────
+  q('diag-silent-tool-failure', 'ccdvf-1.3',
+    `A support agent's trace ends like this:
+
+${F}text
+turn 4  tool_use     lookup_customer {"email": "j.doe@exmaple.com"}
+turn 4  tool_result  ""
+turn 5  tool_use     lookup_customer {"email": "j.doe@exmaple.com"}
+turn 5  tool_result  ""
+...     (identical pairs repeat)
+turn 25 harness: max_turns reached
+${F}
+
+The lookup_customer implementation wraps its body in a try/except that returns an empty string on any exception, including "no customer found".
+
+Which missing pattern explains the behaviour, and what corrects it? Select ONE.`,
+    [
+      no('a', 'The turn budget is too small for this task; raising max_turns gives the agent enough attempts for the lookup to eventually succeed.',
+        'The agent simply needs more attempts to get through.',
+        'The same call with the same misspelled email returns the same empty result every time; more turns change nothing.',
+        'The loop runs longer and costs more before ending the same way.',
+        'Traces showed varied, productive tool calls that were cut off just before the task completed.'),
+      no('b', 'Repeated calls are wasting time; add a cache so that identical lookup_customer calls return instantly from memory.',
+        'Speed is the problem rather than missing information.',
+        'The agent repeats the call because the empty result tells it nothing about what went wrong.',
+        'The loop runs faster but still never ends usefully.',
+        'Lookups were slow but successful, and identical calls were legitimately frequent.'),
+      no('c', 'Move customer lookup into a dedicated subagent so that its repeated calls stop cluttering the main agent\'s context.',
+        'Context clutter is causing the repetition.',
+        'The trace is short and shows the same empty result each turn; context size is not the issue.',
+        'The subagent loops on the same empty result inside its own context instead.',
+        'Lookup results were huge and were crowding out the main task in context.'),
+      ok('d', 'Errors are not surfaced: return a tool_result with is_error true and a message like "no customer with that email; check spelling".',
+        'A specific error lets the model reason about the failure, notice the likely typo or ask the user, instead of retrying a call whose empty result looks like a glitch.',
+        'The tool returns an empty string for every exception, including "no customer found", and the agent repeats the identical call.'),
+    ],
+    'The tool returns an empty string for every failure, and the agent repeats the identical call.',
+    'Tool failures should come back as tool_result content with is_error set and a message that says what went wrong and whether retrying could help. An empty or ambiguous result gives the model nothing to adapt to, so it repeats the same call until a cap stops it.',
+    ['api-implement-tool-use', 'eng-writing-tools']),
+
+  q('diag-subagent-missing-input', 'ccdvf-1.3',
+    `A coordinator agent's trace:
+
+${F}text
+user:        Summarise the main risks in the vendor contract pasted above (40 pages).
+coordinator: Task(subagent="legal-analyst",
+                  prompt="Analyse the risks in the contract and list them by severity.")
+legal-analyst: I don't have access to any contract. Could you provide it?
+coordinator: The legal analyst could not locate the contract. Please re-upload it.
+${F}
+
+The contract text is in the coordinator's conversation history.
+
+What correction addresses the cause? Select ONE.`,
+    [
+      ok('a', 'Pass the contract, or a path the subagent can read, in the Task prompt, since subagents do not inherit the coordinator\'s conversation.',
+        'A subagent starts with only what its prompt gives it. Supplying the contract, or a reference it can open with its tools, gives it the input the coordinator saw.',
+        'The contract exists only in the coordinator\'s conversation history, and the subagent reports it has no contract.'),
+      no('b', 'Resume the coordinator\'s session inside the subagent so it can read the history, including the pasted contract.',
+        'Subagents can share or resume the coordinator\'s session.',
+        'Subagents run in their own isolated context; delegation is designed to keep the coordinator\'s history out of it.',
+        'Configuration effort with no result, or a subagent loaded with the coordinator\'s entire history.',
+        'The goal were to continue the coordinator\'s own earlier session after a restart.'),
+      no('c', 'Give legal-analyst the same system prompt as the coordinator so that both agents work from identical instructions and context.',
+        'Matching instructions give the subagent access to the same material.',
+        'The missing item is data from the conversation, not instructions.',
+        'The subagent still has no contract and replies the same way.',
+        'The subagent were misunderstanding the task format rather than lacking the input.'),
+      no('d', 'Ask the user to re-upload the contract whenever a subagent reports a missing file, as the coordinator already did here.',
+        'The contract failed to upload properly.',
+        'The contract is present in the coordinator\'s history; the delegation dropped it.',
+        'Users are asked to repeat themselves and the subagent still never receives the file.',
+        'The upload had actually failed and the coordinator had never received the contract.'),
+    ],
+    'The contract is in the coordinator\'s history, and the Task prompt does not include it.',
+    'Subagent isolation means a subagent sees only what its prompt and tools provide. Anything it needs from the coordinator\'s conversation must be passed explicitly. This isolation is a feature that keeps contexts focused, so the fix is to pass the input, not to share histories.',
+    ['sdk-subagents', 'eng-multi-agent']),
+
+  q('diag-tool-output-bloat-drift', 'ccdvf-1.3',
+    `An inventory-reconciliation agent receives this constraint in the first user message: "Never adjust items flagged audit_hold." At turn 70 it adjusts an audit_hold item. The context at turn 70 is about 180k tokens, of which about 150k are raw JSON from list_inventory: each call returns about 5k tokens with 60 fields per item, and the agent uses 4 of those fields. Earlier in the run, the agent respected the constraint.
+
+Which TWO changes address the cause? Select TWO.`,
+    [
+      ok('a', 'Trim list_inventory results to the four fields the agent uses, in the tool itself or a PostToolUse hook, so each result is far smaller.',
+        'Most of the context is unused fields; trimming them keeps the context small, so the constraint is not buried under 150k tokens of JSON.',
+        'About 150k of the 180k tokens are list_inventory JSON, and the agent uses only 4 of 60 fields.'),
+      no('b', 'Switch to a model with a larger context window so the full history, every tool result included, fits with room to spare.',
+        'The agent ignored the constraint because it was running out of room.',
+        'The constraint was still in context; it was buried under tens of thousands of tokens of irrelevant JSON.',
+        'Higher cost, and the constraint stays buried in an even longer context.',
+        'The task genuinely needed every field from every result to reach its decisions.'),
+      ok('c', 'Keep hard constraints in a persistent block, such as the system prompt or a pinned facts block that survives compaction, not only turn one.',
+        'A constraint held in a persistent, prominent position stays visible however long the run grows and survives any summarisation of the early turns.',
+        'The constraint appears only in the first user message, and the agent violates it 70 turns later after respecting it earlier.'),
+      no('d', 'Restart the agent from scratch whenever its context passes 150k tokens, without carrying any notes from the previous attempt.',
+        'A fresh context restores correct behaviour.',
+        'Reconciliation is a long, stateful task; restarting without state discards the progress already made.',
+        'Work is repeated or lost and the run may never finish.',
+        'Each item were independent and progress were recorded outside the conversation.'),
+      no('e', 'Tell the agent in the system prompt to re-read its earlier messages carefully before making each inventory adjustment.',
+        'Asking the model to look back makes it recall the buried constraint.',
+        'The constraint sits behind about 150k tokens of tool output.',
+        'Behaviour stays inconsistent and context use keeps growing.',
+        'The history were short and the constraint were simply easy to overlook.'),
+    ],
+    'About 150k of 180k tokens are unused tool-output fields, and the constraint lives only in turn one.',
+    'Late-run drift usually means the important instruction is drowned out or summarised away. Pruning tool output to what the agent needs and keeping hard constraints in a persistent block fix the cause. A bigger window or rereading leaves the constraint buried.',
+    ['eng-context', 'sdk-hooks']),
+
+  q('diag-no-cross-session-memory', 'ccdvf-1.3',
+    `A developer-assistant agent built on the Agent SDK starts every session with a fresh query() call and no prior history. At the start of each session it asks the developer the same questions: preferred test framework, branch-naming convention and monorepo package layout. Within a session, it remembers the answers perfectly. Each session is for an unrelated task, and the team does not want yesterday's task transcript in today's context.
+
+Which pattern is missing? Select ONE.`,
+    [
+      no('a', 'Context compaction: summarise older turns so that the conversation history fits comfortably in the context window.',
+        'The assistant forgets because its context window overflows.',
+        'Within a session it remembers perfectly; the forgetting happens between sessions.',
+        'Compaction changes nothing about what a fresh session knows at its start.',
+        'The assistant lost preferences late in long sessions rather than between them.'),
+      ok('b', 'Persistent memory: save stable preferences to a memory store or project file and load them when each session starts.',
+        'Durable facts outlive any session and are loaded at the start of every new one, without importing unrelated transcripts.',
+        'Every session starts fresh with no prior history, and the team does not want old task transcripts in today\'s context.'),
+      no('c', 'Session resume: always resume the most recent session ID so the full previous transcript is available in the new session.',
+        'Resuming the previous session is the same as remembering preferences.',
+        'Each session is for an unrelated task, and the team does not want yesterday\'s transcript in context.',
+        'Context fills with irrelevant history that grows every day.',
+        'The developer were continuing the same task across days and needed its full history.'),
+      no('d', 'Few-shot prompting: add examples showing the agent asking concise, well-formed questions about project conventions.',
+        'The problem is the quality of the questions.',
+        'The problem is that the same questions are asked at all in every new session.',
+        'The agent asks better-worded questions just as often.',
+        'The questions were confusing developers and slowing down onboarding.'),
+    ],
+    'The agent remembers within a session but every session starts with no history, and transcripts must not carry over.',
+    'Memory and context management are different patterns. Within-session problems call for compaction or pruning; cross-session forgetting calls for persisting distilled facts and loading them at session start. Resuming whole transcripts imports unrelated history.',
+    ['eng-context', 'sdk-sessions']),
+
+  q('diag-subagent-verbose-return', 'ccdvf-1.3',
+    `A research coordinator dispatches eight subagents, each covering one market segment. Each subagent returns its entire working transcript to the coordinator: search queries, raw page excerpts and intermediate notes, about 25k tokens apiece. The coordinator's synthesis step hits the context limit, and the final report consistently omits findings from the last two or three segments returned. Individual subagent findings, when inspected, are good.
+
+What corrects the behaviour? Select ONE.`,
+    [
+      no('a', 'Run the eight subagents one at a time instead of in parallel so that the coordinator processes their output gradually.',
+        'Parallel returns are overwhelming the coordinator.',
+        'The coordinator still accumulates the same 200k tokens of transcripts whatever the order.',
+        'The run takes eight times longer and the synthesis still overflows.',
+        'Subagents depended on each other\'s results and had to run in sequence.'),
+      no('b', 'Let the subagents share one context so they can see each other\'s work and avoid returning duplicate material.',
+        'Duplication between subagents is the main source of bloat.',
+        'Each subagent returns a full working transcript; sharing contexts makes every context bigger.',
+        'Every subagent\'s context bloats and the coordinator is no better off.',
+        'Subagents were mostly re-researching the same sources and their outputs overlapped heavily.'),
+      ok('c', 'Have subagents return a condensed, structured result, key findings with sources, and check its shape in the harness.',
+        'Subagents exist to absorb exploratory work in their own contexts; returning only distilled findings keeps the coordinator\'s synthesis input small enough to cover all eight segments.',
+        'Each subagent returns its full working transcript (25k tokens) and findings are good when inspected individually.'),
+      no('d', 'Raise the coordinator\'s max_tokens so it has room to write a report that covers every one of the eight segments.',
+        'The report is incomplete because the output limit cuts it short.',
+        'The synthesis step hits the context limit on input; the output allowance is not the constraint.',
+        'The context limit is still exceeded, so late segments are still dropped.',
+        'The report were ending with stop_reason max_tokens partway through.'),
+    ],
+    'Each subagent returns a 25k-token working transcript, and the coordinator\'s synthesis overflows.',
+    'Subagent isolation only helps if what flows back is condensed. When subagents return raw transcripts, the coordinator absorbs all the bloat they were meant to contain. Specify a compact, structured return format and validate it.',
+    ['eng-multi-agent', 'sdk-subagents']),
+
+  q('diag-sequential-delegation', 'ccdvf-1.3',
+    `A coordinator researches five independent competitors through a subagent per competitor. Trace timestamps:
+
+${F}text
+00:00  coordinator → Task(competitor-a)   … result at 01:31
+01:33  coordinator → Task(competitor-b)   … result at 03:02
+03:04  coordinator → Task(competitor-c)   … result at 04:36
+...    (one Task call per coordinator response)
+07:41  coordinator: final report
+${F}
+
+The product requirement is a report within 2.5 minutes. Each subagent's own work takes about 90 seconds, and quality is acceptable.
+
+What should change? Select ONE.`,
+    [
+      no('a', 'Move every subagent to the smallest model tier so that each competitor\'s research finishes in much less time.',
+        'Per-subagent speed is the main cause of the long total time.',
+        'Quality is acceptable and five 90-second tasks run one after another; the sequencing, not each task, sets the total.',
+        'Each run is somewhat faster, quality may fall, and the total is still several minutes.',
+        'Subagents depended on each other, so sequential runs were unavoidable.'),
+      ok('b', 'Have the coordinator issue all five Task calls in a single response so that the subagents run in parallel.',
+        'Several Task calls in one response run concurrently, so the total approaches the slowest subagent, about 90 seconds, inside the target.',
+        'The competitors are independent and the trace shows one Task call per coordinator response.'),
+      no('c', 'Merge the five subagents into one subagent that researches all five competitors one after another in its own context.',
+        'Fewer subagents means less coordination overhead.',
+        'The work is still sequential, about 7.5 minutes, and one context must now hold all five competitors.',
+        'The run is no faster and later competitors get shallower coverage.',
+        'Each competitor needed only a quick lookup that fits easily in one context.'),
+      no('d', 'Cap each subagent at three turns so that every competitor\'s research is forced to finish within roughly thirty seconds.',
+        'Subagents are spending too long, so their budget should be cut.',
+        'Quality is currently acceptable and the delay comes from running tasks back to back.',
+        'Research quality drops and the run is still sequential.',
+        'Subagents were looping well past the point of useful progress.'),
+    ],
+    'Five independent subagents are invoked one per response, so their 90-second runs add up.',
+    'Independent subagent tasks should be dispatched together: multiple Task calls in one coordinator response run in parallel. Shrinking or capping each task treats per-task speed when the real cause is serial dispatch.',
+    ['sdk-subagents', 'eng-multi-agent']),
+
+  q('diag-turn-cap-as-stop', 'ccdvf-1.3',
+    `A migration agent's harness:
+
+${F}python
+for i in range(5):
+    resp = call(messages)
+    if resp.stop_reason == "end_turn":
+        break
+    messages += run_tools(resp)
+last = resp.content[-1]
+return last.text if last.type == "text" else "Done."
+${F}
+
+Migration tasks typically need 8–15 tool turns. Users frequently see "Done." on migrations that are only half applied, and nothing in the logs flags these runs.
+
+Which correction addresses the cause? Select ONE.`,
+    [
+      no('a', 'Tell the model in its system prompt to finish every migration within five tool calls, combining steps where it can.',
+        'The task can be compressed to fit the existing limit.',
+        'Migrations typically need 8–15 tool turns.',
+        'Shortcuts and skipped steps, while truncated runs still read as success.',
+        'Tasks needed only two or three turns and the model was being unusually verbose.'),
+      no('b', 'Return the content of the last tool_result instead of "Done." so that users can see how far the migration actually got.',
+        'Showing more detail fixes the false success.',
+        'The loop still stops after five iterations on tasks that need up to 15.',
+        'Users see raw tool output instead of a result, and the migration is still incomplete.',
+        'The only complaint were an unhelpful completion message on runs that had finished.'),
+      no('c', 'Replace the for loop with while True so that the agent runs with no limit until stop_reason is "end_turn".',
+        'Any cap is harmful, so removing it entirely is safest.',
+        'An unbounded loop has no protection against a run that never converges.',
+        'A stuck run could loop and spend indefinitely.',
+        'An external timeout or token budget already bounded every run.'),
+      ok('d', 'Loop on stop_reason with a higher cap only as a backstop, and report the run as incomplete when the cap is hit.',
+        'stop_reason drives normal termination so 8–15-turn tasks finish, the cap still guards against runaway loops, and hitting it is surfaced instead of reported as "Done.".',
+        'Tasks need 8–15 turns, the loop stops at 5, and a capped run returns "Done." with nothing flagged.'),
+    ],
+    'The cap of five is below the 8–15 turns tasks need, and a capped run is reported as "Done.".',
+    'An iteration cap is a safety backstop, not a completion signal. The loop should end on stop_reason, keep a generous cap for runaways, and treat hitting it as an incomplete result to surface, never as success.',
+    ['api-stop-reasons', 'eng-building-agents']),
+
+  q('diag-access-failure-vs-empty', 'ccdvf-1.3',
+    `In a literature-review system, a subagent's search tool receives HTTP 403 from a paywalled journal database. The subagent returns {"results": []} to the coordinator, which writes "No studies on this topic were found." in the final report. Reviewers know several relevant studies exist. Other subagents searching open-access sources work normally, and the report is meant to show reviewers where evidence is missing.
+
+Which TWO changes correct the behaviour? Select TWO.`,
+    [
+      no('a', 'Abort the entire research run whenever any subagent encounters an error, so that no partial report is ever produced.',
+        'Any error invalidates the whole run.',
+        'Other subagents work normally and the report is meant to show where evidence is missing.',
+        'Every run with one inaccessible source produces nothing at all.',
+        'The failed source were the only source and the report were meaningless without it.'),
+      ok('b', 'Make the subagent return a structured failure stating what it tried, that access was denied, any partial results, and alternatives.',
+        'A structured failure lets the coordinator tell an access failure from a true empty result and decide what to do.',
+        'The 403 is turned into {"results": []}, indistinguishable from a search that found nothing.'),
+      no('c', 'Have the subagent retry the 403 with exponential backoff until the database eventually returns results.',
+        'The 403 is a transient error that will clear.',
+        'A 403 is a permission error; retrying without new credentials will not succeed.',
+        'Wasted time and requests, still ending with no results.',
+        'The error were a 429 or 503 that signals a temporary condition.'),
+      ok('d', 'Have the coordinator treat "search failed" apart from "nothing found", then try another source or state the gap in the report.',
+        'The coordinator either recovers the evidence elsewhere or reports the coverage gap honestly, which is what reviewers need.',
+        'The coordinator wrote "No studies were found" from a failure, and the report is meant to show where evidence is missing.'),
+      no('e', 'Instruct the coordinator never to write that no studies were found, and to say instead that evidence may be limited.',
+        'Softer wording fixes the misleading report.',
+        'Some searches really do find nothing, and this one failed, which needs distinguishing, not blurring.',
+        'Every empty result becomes vague, and real failures stay hidden.',
+        'Only the report\'s tone were the reviewers\' complaint.'),
+    ],
+    'The subagent converts a 403 access failure into an empty result, which the coordinator reports as no studies.',
+    'Error propagation in multi-agent systems needs structured failure context so the coordinator can tell "searched and found nothing" from "could not search". The coordinator can then recover through another route or state the gap, rather than aborting or guessing.',
+    ['eng-multi-agent']),
 ];

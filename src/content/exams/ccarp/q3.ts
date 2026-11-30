@@ -277,7 +277,7 @@ Select ONE.`,
         refutingFact: 'The grant tool still runs "with an admin service identity" and can add anyone to any group, so a single lapse is a privilege escalation.',
         consequence: 'Injection success becomes rarer but not impossible, and each success still grants admin rights.',
         wouldBeRightIf: 'It were added as defence in depth on top of a tool that could only grant pre-approved groups.' },
-      { id: 'c', correct: true, text: 'Limit the grant tool to self-service groups and have the requesting user confirm the exact group before it runs.',
+      { id: 'c', correct: true, text: 'Limit the grant tool to self-service groups and have the requester confirm the exact group first.',
         whyItWorks: 'The tool can no longer escalate to privileged groups whatever text the model reads, and the requester sees and confirms exactly what will be granted.',
         supportingClue: 'The tool runs as an admin identity and accepted "Finance-Admins", far beyond "standard groups such as VPN users".' },
       { id: 'd', correct: false, text: 'Remove wiki retrieval from the helpdesk agent and answer questions from a curated FAQ maintained by the IT team.',
@@ -470,7 +470,7 @@ Select ONE.`,
         refutingFact: 'The agent deviated from an approved plan mid-run; plan approval does not bind what the agent actually calls.',
         consequence: 'Approvers spend longer on plans while the agent can still choose an unplanned destructive call later.',
         wouldBeRightIf: 'Execution were a deterministic script that could only run the steps listed in the approved plan.' },
-      { id: 'c', correct: true, text: 'Intercept destructive calls such as volume deletion at execution and pause for approval of that exact call and its arguments.',
+      { id: 'c', correct: true, text: 'Intercept destructive calls such as volume deletion at execution time and pause for approval of that call.',
         whyItWorks: 'The gate sits where irreversibility occurs, on the real parameters, so unplanned destructive steps always stop while routine resizes and restarts run unattended.',
         supportingClue: 'The loss came from an unplanned `delete_volume(data-07)` after plan approval, while resizes and restarts are acceptable-risk paths.' },
       { id: 'd', correct: false, text: 'Add a post-incident review of every executed tool call so that deviations from the approved plan are caught and coached.',
@@ -659,7 +659,7 @@ Select ONE.`,
         refutingFact: 'Model outputs are not deterministic and models are retired, so regeneration cannot reproduce the original; prompts also change "roughly monthly".',
         consequence: 'The system stops improving and still cannot prove what produced a specific letter.',
         wouldBeRightIf: 'The obligation were only to show which approved model and prompt configuration was in force during a period.' },
-      { id: 'd', correct: true, text: 'Write an immutable per-decision record with inputs, retrieved policy versions, prompt version, model ID, draft, approver and final letter.',
+      { id: 'd', correct: true, text: 'Keep an immutable per-decision record: inputs, policy and prompt versions, model ID, draft, approver, letter.',
         whyItWorks: 'Each required element, information used, producing configuration and approver, is captured at decision time in tamper-evident storage for the retention period.',
         supportingClue: 'Prompts change monthly and the model ID lives in an environment variable, so today\'s log of letter and officer cannot show what produced it.' },
     ],
@@ -961,6 +961,334 @@ Select ONE.`,
     decidingClue: 'The accurate configuration takes 70–110 seconds, while the requirement says 3 seconds end to end.',
     explanation: 'When two commitments cannot both be met by the architecture, clarify the underlying need rather than silently breaking one. Underwriters need results without waiting, which pre-computation on upload satisfies while preserving the accuracy benchmark.',
     sources: ['guide-ccarp', 'api-extended-thinking'],
+  }),
+  q({
+    familyId: 'ccarp-sla-availability-single-dependency',
+    objective: 'ccarp-6.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A draft SLA for a retail bank's customer chat assistant commits to "99.99% monthly availability of AI-generated answers". The architecture calls one model endpoint on one deployment surface, with no fallback. Over the last two quarters, the team measured 99.9% availability for that endpoint, including several regional incidents of 20–40 minutes. The bank's actual business need, per discovery notes, is that customers are never left without a response channel, and that human agents can take over during disruptions.
+
+How should the architect resolve the commitment?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Commit 99.99% to the channel via fallback to human agents, with a separate, lower target for AI answers.',
+        whyItWorks: 'It aligns the commitment with the real business need, a channel that always responds, and with what the single upstream dependency can support for AI-generated answers.',
+        supportingClue: 'The measured dependency availability is 99.9%, while the business need is that customers are "never left without a response channel".' },
+      { id: 'b', correct: false, text: 'Keep 99.99% for AI answers and add aggressive client retries so transient endpoint failures are absorbed before customers notice.',
+        assumption: 'Retries can convert a 99.9% dependency into 99.99% availability.',
+        refutingFact: 'Outages lasted "20–40 minutes", far longer than any retry window a live chat can absorb.',
+        consequence: 'The SLA is breached in the first regional incident, and retries add load during the outage.',
+        wouldBeRightIf: 'Failures were brief, isolated errors lasting seconds rather than sustained regional incidents.' },
+      { id: 'c', correct: false, text: 'Keep 99.99% for AI answers and exclude provider incidents from the SLA calculation as force majeure.',
+        assumption: 'Excluding upstream outages makes the commitment honest.',
+        refutingFact: 'Customers would still be left without answers during those incidents, contrary to the stated business need.',
+        consequence: 'The SLA looks met on paper while customers experience the outages it was meant to prevent.',
+        wouldBeRightIf: 'The bank only needed a contractual measure for vendor management, not a customer experience guarantee.' },
+      { id: 'd', correct: false, text: 'Lower the SLA to 99.9% for the whole service and make no other change to the design or the handoff process.',
+        assumption: 'Matching the SLA to the dependency is the only clarification needed.',
+        refutingFact: 'The business need is that customers are "never left without a response channel", which a bare 99.9% does not address.',
+        consequence: 'The commitment becomes honest, but customers are still stranded during 20–40 minute incidents.',
+        wouldBeRightIf: 'The service were an internal tool where short outages were acceptable to users.' },
+    ],
+    decidingClue: 'The single dependency measures 99.9%, but the real need is an always-available response channel.',
+    explanation: 'An SLA cannot promise more availability than its dependencies support without architectural change. Separating channel availability, backed by a human fallback, from AI-answer availability meets the actual business need honestly; retries and exclusions only disguise the gap.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-sla-discovery-absolutes',
+    objective: 'ccarp-6.1',
+    type: 'multi',
+    selectCount: 2,
+    stem: `Discovery notes from a workshop with a travel company's customer-experience team list commitments for a booking-support assistant built on Claude with retrieval over the company's policy knowledge base and no persistent storage beyond 24-hour session logs:
+
+1. "Answers in English, French and German."
+2. "The assistant will never say anything that is not in the knowledge base."
+3. "Customers can ask for a human at any point and will be transferred."
+4. "It will remember each returning customer's seat and meal preferences across trips."
+5. "Cost per conversation reported monthly against budget."
+
+Which TWO commitments can the proposed architecture not meet as written?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: false, text: 'Item 1, because multilingual answers require separate deployments and knowledge bases for each language.',
+        assumption: 'Claude cannot answer reliably in several languages from one knowledge base.',
+        refutingFact: 'Multilingual generation from a shared knowledge base is a standard capability that can be evaluated per language.',
+        consequence: 'The team plans three parallel systems for a requirement the current design supports.',
+        wouldBeRightIf: 'The policies differed by market and existed only in local-language documents.' },
+      { id: 'b', correct: true, text: 'Item 2, because "never" cannot be guaranteed; restate as grounded answers with citations and a measured groundedness target.',
+        whyItWorks: 'Retrieval and citation checks reduce unsupported statements but cannot make them impossible; a measured target with escalation is a commitment the design can evidence.',
+        supportingClue: 'Item 2 uses an absolute, "will never say anything", for a generative system.' },
+      { id: 'c', correct: false, text: 'Item 3, because transfer requests can be phrased in many ways the assistant may miss.',
+        assumption: 'Human handoff on request is too unreliable to commit to.',
+        refutingFact: 'An explicit request for a human is a well-defined escalation trigger and can be backed by a persistent "talk to an agent" control.',
+        consequence: 'A core customer safeguard is dropped from the requirements.',
+        wouldBeRightIf: 'There were no human agents available to receive transfers.' },
+      { id: 'd', correct: true, text: 'Item 4, because the design keeps no storage beyond 24-hour session logs; it needs a consented preference store or a revised need.',
+        whyItWorks: 'Cross-trip memory requires durable per-customer storage the architecture explicitly lacks, so either the design or the requirement must change.',
+        supportingClue: 'The architecture has "no persistent storage beyond 24-hour session logs".' },
+      { id: 'e', correct: false, text: 'Item 5, because token usage per conversation cannot be attributed reliably enough for budget reporting.',
+        assumption: 'Per-conversation cost is not observable for Claude-based systems.',
+        refutingFact: 'API responses report token usage per request, which can be aggregated per conversation.',
+        consequence: 'The team loses a simple, valuable cost control.',
+        wouldBeRightIf: 'Several products shared one API key with no request tagging at all.' },
+    ],
+    decidingClue: 'An absolute "never" commitment and a memory requirement on an architecture with no durable storage.',
+    explanation: 'Unsupportable commitments are either absolutes a probabilistic system cannot guarantee or features the architecture lacks. Restate the grounding promise as a measured target and either add a consented preference store or change the requirement for cross-trip memory.',
+    sources: ['guide-ccarp', 'guard-hallucinations'],
+  }),
+
+  // ---------------------------------------------------------------- 6.2 Architecture decision records
+  q({
+    familyId: 'ccarp-adr-self-hosted-oncall-gap',
+    objective: 'ccarp-6.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `Draft ADR-014, "Agent runtime for claims follow-up":
+
+> **Decision:** Run the agent loop with the Agent SDK on our Kubernetes cluster, storing session state in our Postgres.
+> **Drivers:** data custody, cost, flexibility.
+> **Consequences:** None significant.
+
+The operations director commented during review: "We have no 24/7 on-call for new services until next fiscal year." Claims follow-ups run around the clock. Alternatives considered: a managed agent runtime (rejected on cost).
+
+Which revision makes the trade-off and residual risk explicit?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Add a sentence stating that the agent runtime is stateless and resilient, so on-call coverage is not required.',
+        assumption: 'The design is robust enough that operational ownership does not matter.',
+        refutingFact: 'The decision stores "session state in our Postgres" on a self-run cluster, so failures need a responder.',
+        consequence: 'The ADR overstates resilience, and overnight failures go unhandled.',
+        wouldBeRightIf: 'The runtime were fully managed by a provider with its own operational coverage.' },
+      { id: 'b', correct: false, text: 'Switch the decision to the managed runtime, since the operations constraint makes self-hosting unacceptable.',
+        assumption: 'Any unaddressed stakeholder constraint must reverse the decision.',
+        refutingFact: 'The ADR\'s drivers include data custody and cost; the issue is that the trade-off is unrecorded, not necessarily that the choice is wrong.',
+        consequence: 'The decision flips without weighing the custody driver and the record still lacks the trade-off reasoning.',
+        wouldBeRightIf: 'Stakeholders had agreed overnight availability outweighed custody and cost.' },
+      { id: 'c', correct: true, text: 'Record the unstaffed on-call trade-off, the overnight-outage risk, an agreed mitigation, and a review date.',
+        whyItWorks: 'The ADR now names the stakeholder constraint, the accepted trade-off and its residual risk, with an agreed mitigation and a trigger to revisit.',
+        supportingClue: 'Consequences reads "None significant" despite "no 24/7 on-call" and follow-ups that "run around the clock".' },
+      { id: 'd', correct: false, text: 'Move the operations comment to an appendix of reviewer feedback so the decision section stays concise.',
+        assumption: 'Recording the comment anywhere in the document is enough.',
+        refutingFact: 'The constraint directly contradicts "Consequences: None significant"; burying it hides the residual risk.',
+        consequence: 'Readers approve the ADR believing there is no operational trade-off.',
+        wouldBeRightIf: 'The comment were unrelated to the decision, such as a formatting note.' },
+    ],
+    decidingClue: 'The ADR lists no significant consequences despite an around-the-clock workload and no on-call coverage.',
+    explanation: 'An ADR should state each binding stakeholder constraint, the trade-off accepted, and the residual risk with mitigation. Here self-hosting shifts operational ownership to a team that cannot cover nights; the revision records that rather than overstating resilience or silently reversing the decision.',
+    sources: ['guide-ccarp', 'sdk-overview'],
+  }),
+  q({
+    familyId: 'ccarp-adr-routing-accuracy-overstated',
+    objective: 'ccarp-6.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `Draft ADR-022 selects the smallest Claude tier to route support tickets into nine queues. Its rationale reads: "Evaluation shows 96% overall accuracy on 1,200 labelled tickets. The model will correctly route billing disputes, which are clearly worded." The support director's constraint, raised in review: a misrouted billing dispute breaches a regulatory 48-hour response rule. The evaluation report shows billing-dispute recall of 88% on 140 such tickets, with misses mostly going to "General".
+
+Which revision should the architect make?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Report the 88% dispute recall and 48-hour breach risk, add a dispute check on "General", and set a review trigger.',
+        whyItWorks: 'It replaces a certainty claim with the measured figure for the constrained class, states the residual risk, and records the mitigation and when to revisit it.',
+        supportingClue: 'The ADR claims the model "will correctly route billing disputes" while evaluation shows 88% recall with misses landing in "General".' },
+      { id: 'b', correct: false, text: 'Keep the 96% headline figure and add that billing disputes are a small share of volume, so their effect is minor.',
+        assumption: 'Overall accuracy is the right summary when the class is a small share of volume.',
+        refutingFact: 'Each missed dispute "breaches a regulatory 48-hour response rule", so the class matters regardless of volume.',
+        consequence: 'Approvers accept a design with a known regulatory gap hidden behind an aggregate metric.',
+        wouldBeRightIf: 'All queues carried similar, low consequences for misrouting.' },
+      { id: 'c', correct: false, text: 'Replace the decision with the largest tier and state that it will route billing disputes correctly every time.',
+        assumption: 'A larger model removes the need to disclose residual error.',
+        refutingFact: 'No evaluation supports "every time"; the ADR would still overstate certainty about model behaviour.',
+        consequence: 'Cost rises and the record makes a promise no evaluation backs.',
+        wouldBeRightIf: 'Evaluation had shown the larger tier met the recall target with a measured residual rate.' },
+      { id: 'd', correct: false, text: 'Add a paragraph explaining that language models are probabilistic and that some routing errors should be expected.',
+        assumption: 'A general caveat about model behaviour addresses the stakeholder\'s constraint.',
+        refutingFact: 'The director needs the billing-dispute risk quantified and mitigated, not a generic disclaimer.',
+        consequence: 'The ADR sounds cautious but still gives no figure, mitigation or trigger for the regulated case.',
+        wouldBeRightIf: 'No class-level evaluation data existed yet and the ADR were explicitly provisional.' },
+    ],
+    decidingClue: 'The ADR asserts correct routing of billing disputes while the evaluation shows 88% recall for that class.',
+    explanation: 'ADRs should quantify the behaviour that matters to the constrained stakeholder and state the residual risk and mitigation. Aggregate accuracy hides the class with regulatory consequences, and absolute claims overstate certainty in either direction.',
+    sources: ['guide-ccarp', 'eval-tests'],
+  }),
+  q({
+    familyId: 'ccarp-adr-cloud-surface-feature-lag',
+    objective: 'ccarp-6.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `Draft ADR-031 chooses to deploy a research assistant through the company's existing cloud provider's Claude offering rather than the Anthropic API, because security requires all model traffic to stay within the company's cloud account boundary. The ADR's trade-offs section says: "No trade-offs; the cloud offering provides the same models." In review, the product lead notes that the roadmap depends on adopting newly released platform capabilities quickly, and that a recent beta tool they wanted appeared on the first-party API weeks before it reached the cloud offering.
+
+Which revision is appropriate?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Reverse the decision to the Anthropic API, because the roadmap depends on new capabilities arriving quickly.',
+        assumption: 'The product lead\'s preference outranks the security boundary requirement.',
+        refutingFact: 'Security "requires all model traffic to stay within the company\'s cloud account boundary", a hard constraint the ADR is built on.',
+        consequence: 'The decision violates a binding security requirement to satisfy a preference.',
+        wouldBeRightIf: 'Security had confirmed the boundary requirement could be met on the first-party API.' },
+      { id: 'b', correct: false, text: 'Keep "no trade-offs" but add that the cloud provider usually catches up with new features within a few weeks.',
+        assumption: 'A reassuring note about catch-up time resolves the product lead\'s concern.',
+        refutingFact: 'The ADR would still claim no trade-off while the review cites a real lag that affected the roadmap.',
+        consequence: 'Stakeholders plan on features that may not be available when needed.',
+        wouldBeRightIf: 'The roadmap did not depend on any capability not yet available on the cloud offering.' },
+      { id: 'c', correct: false, text: 'Remove the trade-offs section and reference the cloud provider\'s documentation for feature availability details.',
+        assumption: 'Feature availability is an external fact that need not be recorded in the decision.',
+        refutingFact: 'The decision\'s consequence for the roadmap is exactly what the product lead raised; it belongs in the record.',
+        consequence: 'Future readers cannot see that feature lag was a known, accepted cost.',
+        wouldBeRightIf: 'Feature availability were identical across surfaces and not a stakeholder concern.' },
+      { id: 'd', correct: true, text: 'Name the boundary requirement as binding, record feature lag as accepted, and assign an owner to track it.',
+        whyItWorks: 'It keeps the binding constraint, makes the cost explicit to the stakeholder who bears it, and assigns a concrete mitigation and owner.',
+        supportingClue: 'The ADR claims "No trade-offs" while the product lead cites a beta tool that reached the first-party API "weeks before" the cloud offering.' },
+    ],
+    decidingClue: 'The ADR claims no trade-offs, yet feature availability lags on the chosen surface and the roadmap depends on it.',
+    explanation: 'A sound ADR names the binding constraint and the costs it imposes on other stakeholders. Feature availability can lag on cloud provider surfaces, so the record should say so and define how the roadmap will handle it, rather than reversing a security-driven decision or hiding the cost.',
+    sources: ['guide-ccarp', 'cloud-bedrock', 'cloud-vertex'],
+  }),
+  q({
+    familyId: 'ccarp-adr-memory-retention-legal',
+    objective: 'ccarp-6.2',
+    type: 'multi',
+    selectCount: 2,
+    stem: `Draft ADR-040 adopts a memory store so a wealth-management assistant can carry client context across sessions. The ADR says: "The model will only save information relevant to the client's goals, so no sensitive data will be stored." Legal's constraint: client personal data may be retained for at most 30 days after a relationship ends, and deletion must be demonstrable. The memory files are written by the model through a memory tool into storage the firm controls.
+
+Which TWO revisions make the trade-off and residual risk explicit without overstating certainty about model behaviour?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: true, text: 'Replace the claim with a statement that the model may write sensitive data to memory, and specify scanning and redaction of writes.',
+        whyItWorks: 'It removes an unsupported certainty about what the model will save and records a control that operates whatever the model writes.',
+        supportingClue: 'The ADR asserts "the model will only save information relevant", but memory files are written by the model itself.' },
+      { id: 'b', correct: false, text: 'Strengthen the claim by citing the memory tool\'s instructions, which tell the model to save only goal-related information.',
+        assumption: 'Tool instructions make the model\'s saving behaviour reliable enough to state as fact.',
+        refutingFact: 'Instructions guide but do not guarantee model behaviour, and legal\'s constraint concerns any personal data stored.',
+        consequence: 'The ADR remains overconfident and legal approves a design with an unmanaged retention risk.',
+        wouldBeRightIf: 'A deterministic filter enforced what could be written, and the ADR cited that filter.' },
+      { id: 'c', correct: true, text: 'Add a retention control keyed to relationship end: delete each client\'s memory within 30 days and log the deletion as evidence.',
+        whyItWorks: 'Because storage is under the firm\'s control, it can enforce and evidence the 30-day limit independently of what the model chose to save.',
+        supportingClue: 'Legal requires deletion within 30 days that is "demonstrable", and memory lives in "storage the firm controls".' },
+      { id: 'd', correct: false, text: 'State that zero-data-retention with the model provider ensures client data is not retained beyond each request.',
+        assumption: 'Provider-side retention terms govern the memory store.',
+        refutingFact: 'Memory is written to storage "the firm controls", which provider retention terms do not cover.',
+        consequence: 'Legal is told retention is handled when the firm\'s own store keeps data indefinitely.',
+        wouldBeRightIf: 'The only copy of client data were inside requests to the provider.' },
+      { id: 'e', correct: false, text: 'Remove the residual-risk section, since the decision has already been approved in principle by the steering group.',
+        assumption: 'Prior approval in principle means residual risk need not be recorded.',
+        refutingFact: 'Legal\'s retention constraint is unaddressed in the draft, so the record would hide a known risk.',
+        consequence: 'Future reviewers and auditors cannot see the retention risk the firm accepted.',
+        wouldBeRightIf: 'The residual risk had been formally accepted and documented in a linked risk register entry.' },
+    ],
+    decidingClue: 'The ADR claims the model will never save sensitive data, while legal needs demonstrable 30-day deletion.',
+    explanation: 'ADRs should not promise model behaviour; they should record controls that hold regardless of it. Acknowledging that sensitive data may be written, with redaction, plus a demonstrable retention job on the firm\'s own store, addresses legal\'s constraint and makes the residual risk explicit.',
+    sources: ['guide-ccarp', 'eng-context', 'app-authored'],
+  }),
+
+  // ---------------------------------------------------------------- 6.3 Operational handoff completeness
+  q({
+    familyId: 'ccarp-handoff-model-version-lifecycle',
+    objective: 'ccarp-6.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `A consulting team is handing a contract-summarisation service to the client's platform team. The handoff package contains: architecture diagram, prompt repository, evaluation suite with pass thresholds, dashboards, and an incident escalation list. The service configuration sets the model to a dated model ID chosen eight months ago; the provider has since announced that this model will be retired in five months. Nothing in the package mentions model versions. The client team has never changed a model in production.
+
+What documentation must be added before the client team takes over?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'A history of the prompt iterations during the build, explaining why each wording change was made.',
+        assumption: 'Prompt history is the knowledge most likely to block the receiving team.',
+        refutingFact: 'The blocking event is a model retirement "in five months" that the package never mentions.',
+        consequence: 'The team understands old prompts but is surprised when the pinned model is retired.',
+        wouldBeRightIf: 'The receiving team\'s first task were to rework the prompts for a new use case.' },
+      { id: 'b', correct: true, text: 'The pinned model ID, its retirement date, and a runbook for migrating using the existing eval suite.',
+        whyItWorks: 'It makes a time-bound dependency visible and gives an inexperienced team a repeatable procedure that reuses the evaluation suite they already have.',
+        supportingClue: 'The model "will be retired in five months", "nothing in the package mentions model versions", and the team "has never changed a model".' },
+      { id: 'c', correct: false, text: 'Instructions to switch the configuration to a model alias that always points to the latest version.',
+        assumption: 'Using a floating alias removes the need for a migration procedure.',
+        refutingFact: 'Behaviour can shift between versions, and the package\'s evaluation thresholds were set on the pinned model.',
+        consequence: 'Output behaviour changes silently in production without the regression check the suite exists for.',
+        wouldBeRightIf: 'The service were a low-stakes internal tool with no evaluation thresholds to protect.' },
+      { id: 'd', correct: false, text: 'A recommendation to request an extension of the model\'s retirement date from the provider.',
+        assumption: 'The retirement can be deferred indefinitely, so no runbook is needed.',
+        refutingFact: 'A published retirement date is a fixed dependency; the receiving team still needs a migration path.',
+        consequence: 'The team plans around a hoped-for extension and faces an unplanned migration.',
+        wouldBeRightIf: 'The provider offered a documented extended-support option the client had contracted for.' },
+    ],
+    decidingClue: 'The pinned model retires in five months and the package never mentions model versions.',
+    explanation: 'A handoff must surface time-bound dependencies and the procedure to handle them. Documenting the model ID, its retirement date and a migration runbook built on the existing evaluation suite prevents a forced, unplanned migration by a team that has never done one.',
+    sources: ['guide-ccarp', 'api-models'],
+  }),
+  q({
+    familyId: 'ccarp-handoff-eval-for-prompt-changes',
+    objective: 'ccarp-6.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `An internal AI team is handing a benefits-enquiry assistant to the HR systems team, who will own it day to day. The HR team's first planned task is to update the prompt for next year's benefits rules. The handoff package includes the prompt, retrieval configuration, a runbook for restarting services, dashboards for latency and cost, and a model migration note. The 350-case evaluation set and its grading script live in a personal notebook of an engineer moving to another project, and the package does not mention them.
+
+Which gap would block the receiving team, and how should it be closed?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'The dashboards lack a groundedness panel; add one so the HR team can watch answer quality after changes ship.',
+        assumption: 'Production monitoring can substitute for pre-release evaluation of prompt changes.',
+        refutingFact: 'The HR team\'s first task is a prompt change; they need to test it before release, which monitoring cannot do.',
+        consequence: 'Regressions are discovered by employees after the change is live.',
+        wouldBeRightIf: 'The evaluation suite were already in the package and only production monitoring were missing.' },
+      { id: 'b', correct: false, text: 'The runbook lacks scaling steps; add autoscaling guidance for the open-enrolment traffic peak.',
+        assumption: 'Capacity is the most likely blocker for the receiving team.',
+        refutingFact: 'Nothing indicates capacity issues, while the evaluation assets needed for the first task are missing entirely.',
+        consequence: 'The team is ready for load but cannot verify the prompt change it must make first.',
+        wouldBeRightIf: 'Traffic were expected to multiply and the existing runbook covered only restarts.' },
+      { id: 'c', correct: true, text: 'The eval set and grader are missing; move them to a shared repo with run steps, thresholds and an owner.',
+        whyItWorks: 'The receiving team can regression-test its first prompt change against the same cases and thresholds the builders used, with no dependency on a departing engineer.',
+        supportingClue: 'The 350-case set "lives in a personal notebook" of an engineer who is leaving, and the first task is a prompt update.' },
+      { id: 'd', correct: false, text: 'The model migration note is too brief; expand it into a full migration plan before the handoff completes.',
+        assumption: 'Model migration is the most urgent lifecycle task for the new owners.',
+        refutingFact: 'The note already exists, and the immediate task is a prompt change that cannot be tested without the evaluation set.',
+        consequence: 'Effort goes into a future task while the immediate one ships untested.',
+        wouldBeRightIf: 'The model were retiring within weeks and the note gave no procedure.' },
+    ],
+    decidingClue: 'The receiving team must change the prompt first, but the evaluation set lives in a departing engineer\'s notebook.',
+    explanation: 'Handoff completeness is judged against what the receiving team must do first. A prompt change without the evaluation suite cannot be verified; moving the cases, grader and thresholds into shared ownership closes the blocking gap.',
+    sources: ['guide-ccarp', 'eval-tests'],
+  }),
+  q({
+    familyId: 'ccarp-handoff-account-quota-ownership',
+    objective: 'ccarp-6.3',
+    type: 'single',
+    selectCount: 1,
+    stem: `A contractor built a claims-triage agent and is handing it to a hospital network's IT operations team. The package documents architecture, prompts, evals, alerts, and runbooks. During the handoff review, an engineer notices that the API organization, workspace, spend limit and rate-limit tier were all set up under the contractor's account, and that the spend limit was sized for pilot volume, roughly one-fifth of expected production traffic. The contractor's engagement ends in two weeks. Nothing in the package mentions who administers these settings.
+
+What should the handoff add?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'Transfer API account administration to the hospital and document limits sized for production volume.',
+        whyItWorks: 'It removes a dependency on a departing party and makes quota and spend a documented, owned setting, preventing an outage once production traffic arrives.',
+        supportingClue: 'All account settings are "under the contractor\'s account", the engagement ends in two weeks, and limits are sized for "one-fifth of expected production traffic".' },
+      { id: 'b', correct: false, text: 'Add an alert that fires when API calls return rate-limit errors, so the operations team knows when limits are hit.',
+        assumption: 'Detecting quota exhaustion is sufficient once it happens.',
+        refutingFact: 'The team could not raise the limits after the alert, because the settings are administered from the contractor\'s account.',
+        consequence: 'Operations is notified of an outage it has no authority to fix.',
+        wouldBeRightIf: 'The hospital already administered the account and only lacked visibility.' },
+      { id: 'c', correct: false, text: 'Extend the contractor\'s engagement so they can continue administering the API account on the hospital\'s behalf.',
+        assumption: 'Keeping the original administrator is the lowest-risk way to manage the dependency.',
+        refutingFact: 'The handoff is meant to give the hospital\'s operations team ownership; extending the dependency does not complete it.',
+        consequence: 'The single point of dependency persists and the eventual transfer happens under pressure.',
+        wouldBeRightIf: 'A managed-service agreement had been chosen in which the contractor intentionally retains operation.' },
+      { id: 'd', correct: false, text: 'Document a retry and backoff policy so production traffic is smoothed under the pilot-sized limits.',
+        assumption: 'Client-side retries can make pilot-sized limits work at production volume.',
+        refutingFact: 'Production traffic is about five times the pilot sizing; backoff delays requests but cannot create capacity.',
+        consequence: 'Triage latency grows without bound and requests time out at peak.',
+        wouldBeRightIf: 'Production traffic were only slightly above the limit with short bursts.' },
+    ],
+    decidingClue: 'Account, spend and rate-limit settings belong to a contractor leaving in two weeks and are sized for pilot volume.',
+    explanation: 'A handoff must transfer ownership of every dependency the system needs to run, not just its code and runbooks. Account administration and production-sized quotas under the receiving organisation\'s control close the gap; alerts and retries leave the team unable to act.',
+    sources: ['guide-ccarp', 'app-authored'],
   }),
   // @@append@@
 ];

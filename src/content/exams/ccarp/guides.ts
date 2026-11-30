@@ -739,5 +739,477 @@ Revised configuration:
       },
     ],
   },
+  // ───────────────────────────── Domain 3 ─────────────────────────────
+  {
+    id: 'ccarp-d3',
+    exam: 'ccar-p',
+    domain: 3,
+    title: 'Integration',
+    intro: `Domain 3 is the largest on the exam (21% of scored items). It covers how a Claude system connects to everything else: which tools an agent may hold, how identities and credentials flow, which configuration change relieves the binding performance constraint, what monitoring would have caught a silent failure, which retrieval architecture and connection mechanism fit, when to load context progressively, and which reliability control fixes a failure without creating duplicate effects.
+
+Expect artifacts: tool configurations, integration diagrams, latency breakdowns, error traces and throughput graphs described in text. Read them for the one detail that decides the design, such as a write tool on a read-only role, a service account in place of the user's identity, a retry on a side-effecting call, or a p95 dominated by one sequential step.`,
+    sources: ['guide-ccarp', 'eng-writing-tools', 'mcp-intro', 'mcp-spec-authorization', 'mcp-spec-transports', 'sdk-permissions', 'sdk-mcp', 'eng-context', 'api-prompt-caching', 'cc-security'],
+    notes: [
+      { date: NOTE_DATE, text: 'API rate-limit dimensions (requests, input tokens and output tokens per minute), the headers that report them, and the overloaded/rate-limit status codes are documented by Anthropic and can change; confirm current behaviour before quoting specific headers or codes. Cloud surfaces apply their own quota systems.' },
+      { date: NOTE_DATE, text: 'Context-efficient tool patterns (tool search, code execution against MCP servers, deferred tool loading) are evolving quickly. The principle — load only the tool definitions and results the task needs — is stable; specific feature names and availability should be verified.' },
+    ],
+    objectives: [
+      {
+        id: 'ccarp-3.1',
+        explanation: `**Least privilege** means each agent or subagent holds only the capabilities its role requires. **Minimal footprint** extends that over time: the agent should not acquire, retain or create access, resources or data beyond what the current task needs. Both matter more for agents than for ordinary services because the model decides at run time which tool to call, possibly under the influence of untrusted content.
+
+Evaluate a tool configuration by listing each tool connection and asking three things.
+
+1. **Is it needed for this role at all?** Research subagents rarely need write tools; a summariser needs no network tools. Unused tools add attack surface and also cost context, because every definition is sent on every call and a long list degrades tool selection. *Remove* them.
+2. **Is it broader than needed?** A general SQL tool where the role needs two queries, a filesystem tool with access to the whole disk, a CRM tool that can delete records where the role only reads, an HTTP tool that can reach any host. *Scope down*: read-only variants, parameter constraints (fixed tables, allowed paths, allowed domains), row-level filters bound to the user, and server-side limits on amounts or counts.
+3. **Is the access pattern context-efficient?** Exposing forty fine-grained endpoints as forty tools can flood the context with definitions and with large raw results. *Replace* with a smaller set of task-shaped tools (one "find customer orders" tool rather than five chained endpoints), a search tool that discovers other tools on demand, or code execution that calls an API and returns only the needed fields.
+
+Enforcement must sit outside the model. Allowed and disallowed tool lists, per-subagent tool definitions, permission rules and pre-tool hooks are deterministic; a sentence in the prompt saying "do not use the delete tool" is not. In multi-agent systems, give the orchestrator coordination tools and give each subagent only what its task needs, so that one compromised or confused subagent cannot reach every capability.`,
+        example: `**Before: one tool set shared by all three subagents of a support-analytics system.**
+
+\`\`\`yaml
+tools: [crm_full_access, sql_query_any, web_fetch, send_email, ticket_update, file_write]
+subagents:
+  ticket_summariser:   # reads tickets, writes a summary for the orchestrator
+  trend_analyst:       # aggregates weekly volumes from the warehouse
+  customer_notifier:   # emails customers about known incidents
+\`\`\`
+
+**After.**
+
+\`\`\`yaml
+ticket_summariser: [ticket_read]                          # removed 5, scoped CRM to read
+trend_analyst:     [weekly_volume_report(team, week)]     # replaced free SQL with a
+                                                          # parameterised, read-only report
+customer_notifier: [incident_lookup, send_email(template_id, customer_id)]
+                    # email limited to approved templates; recipient resolved
+                    # server-side from customer_id, no free-text addresses
+orchestrator:      [Task]                                  # coordinates only
+\`\`\`
+
+Effect: the summariser, which reads customer-written text, can no longer send email or fetch URLs; the analyst's tool definitions and results shrink from thousands of tokens to a few hundred.`,
+        mistake: `**Mistake:** giving every agent the full tool catalogue "so it can handle anything", then restricting behaviour with prompt instructions.
+
+**Why it is tempting:** it is quicker to configure, avoids "tool not available" failures in demos, and the model usually picks sensible tools.
+
+**How to recognise it:** subagents that read untrusted content hold write, send or fetch tools; tool lists are identical across roles; the prompt contains "never use tool X".
+
+**Fix:** derive each role's tools from its task, remove the rest, scope remaining tools with parameter and server-side limits, replace wide endpoint sets with task-shaped tools, and enforce with allow/deny configuration or hooks.`,
+        keyPoints: [
+          'For each tool connection decide: remove, scope down or replace with a context-efficient pattern.',
+          'Agents that read untrusted content should not hold send, write or fetch capabilities they do not need.',
+          'Task-shaped tools and on-demand discovery reduce both attack surface and context cost.',
+          'Enforce with tool allow/deny lists, per-subagent definitions, permission rules or hooks, not prompts.',
+        ],
+        check: {
+          id: 'ccarp-3.1-check',
+          stem: 'A subagent summarises inbound supplier emails. Its tools are email_read, email_send, web_fetch and erp_update. Summaries go to the orchestrator, which handles any follow-up. What is the least-privilege configuration?',
+          options: [
+            { id: 'a', text: 'email_read only.' },
+            { id: 'b', text: 'email_read and web_fetch, so it can open links that suppliers include in their emails.' },
+            { id: 'c', text: 'All four tools, with a system prompt forbidding sends and ERP updates without approval.' },
+            { id: 'd', text: 'email_read and erp_update limited to read-only fields, so it can check purchase orders.' },
+          ],
+          correct: 'a',
+          why: 'The role is to summarise and hand back; every other tool is unnecessary and some would let injected email text trigger actions or exfiltration. Keeping web_fetch is tempting for links, but it is an exfiltration path for content the agent reads; prompt bans are not enforcement.',
+        },
+        related: { architectLessons: ['2.3', '2.1', '1.5'], devLessons: ['dev-security', 'dev-mcp-server'] },
+      },
+      {
+        id: 'ccarp-3.2',
+        explanation: `Reviewing an integration's authentication and authorisation posture means tracing every credential and every identity through the design, then asking two questions: **where can a credential be exposed?** and **where can an actor gain privileges it should not have?**
+
+**Credential exposure** paths in Claude systems include: secrets placed in prompts, system prompts or tool descriptions (they then appear in context, logs and possibly outputs); API keys in committed configuration files; tokens in environment variables of a sandbox where the agent can run shell commands and print them; secrets captured in traces and observability tools; and long-lived credentials that remain valid long after a task ends. Mitigations: keep secrets in a secrets manager, inject them at the tool or proxy layer so the model never sees them, reference environment variables rather than literal values in shared config, redact secrets in logging, and use short-lived, narrowly scoped tokens.
+
+**Privilege escalation** paths include: the *confused deputy*, where the agent calls tools with a powerful service account on behalf of a less-privileged user; tool parameters that let the model choose whose data to act on (a \`user_id\` argument the model fills in); an agent that can modify its own configuration, permissions or hooks; and third-party MCP servers granted broad tokens. Mitigations: propagate the end user's identity (delegated, on-behalf-of tokens with limited scopes) and authorise every call server-side against that identity; derive the subject of an action from the authenticated session, never from model output; separate read and write credentials; deny the agent write access to its own configuration; and use standard authorisation flows (OAuth-based for remote MCP servers) with scoped consent.
+
+For each finding, the exam expects a *specific* mitigation matched to the risk: rotating a key does not fix a confused deputy, and per-user OAuth does not fix a secret printed into logs. If a secret has already been exposed, it must be rotated in addition to fixing the path.`,
+        example: `**Design review findings: HR assistant with an MCP server for the HRIS.**
+
+\`\`\`text
+F1  HRIS API key stored in .mcp.json committed to the repo.
+    Risk: credential exposure.     Fix: reference an env var expanded at
+    load time; store the value in the secrets manager; rotate the key.
+F2  MCP server calls HRIS with an admin service account; tool
+    get_employee(employee_id) accepts any ID chosen by the model.
+    Risk: confused deputy, any employee can read anyone's record.
+    Fix: on-behalf-of token for the signed-in user; server authorises each
+    request against that identity; drop employee_id for self-service tools.
+F3  Agent sandbox has HRIS token in env and a Bash tool.
+    Risk: agent (or injected text) can print or exfiltrate it.
+    Fix: inject credentials via an egress proxy outside the sandbox;
+    restrict network egress.
+F4  Full request/response bodies, including auth headers, go to tracing.
+    Fix: header and field redaction in the tracing exporter.
+\`\`\``,
+        mistake: `**Mistake:** treating "the agent is authenticated" as equivalent to "each action is authorised for the user it serves".
+
+**Why it is tempting:** the integration works end to end, every call carries a valid token, and the service account was the easiest way to get access approved.
+
+**How to recognise it:** one credential is used for all users; tool parameters let the model name the target user or record; secrets appear in config files, prompts or logs.
+
+**Fix:** propagate user identity and authorise server-side per request, derive the subject from the session rather than model output, keep secrets out of the model's reach and out of logs, and rotate anything already exposed.`,
+        keyPoints: [
+          'Trace every credential and identity end to end: find exposure paths and escalation paths separately.',
+          'Secrets never belong in prompts, tool descriptions, committed config or traces; inject them outside the model.',
+          'Use the end user’s delegated, scoped identity and authorise each call server-side to prevent confused-deputy escalation.',
+          'Never let the model choose whose data a tool acts on; derive it from the authenticated session.',
+        ],
+        check: {
+          id: 'ccarp-3.2-check',
+          stem: 'A finance agent’s tool fetch_statement(account_id) runs with a service account that can read all accounts. Customers chat with the agent after logging in. What is the most important mitigation?',
+          options: [
+            { id: 'a', text: 'Rotate the service account’s credentials every 30 days and store them in a secrets manager.' },
+            { id: 'b', text: 'Add an instruction telling the agent to fetch only the logged-in customer’s account statements.' },
+            { id: 'c', text: 'Resolve the account from the session and authorise per user.' },
+            { id: 'd', text: 'Log every fetch_statement call with its account_id so that misuse can be investigated later.' },
+          ],
+          correct: 'c',
+          why: 'The risk is privilege escalation through a model-chosen parameter on an over-privileged account; binding the subject to the authenticated user closes it. Rotation and secrets management are tempting but address exposure, not authorisation; logging only detects misuse afterwards.',
+        },
+        related: { architectLessons: ['2.4', '1.5'], devLessons: ['dev-security', 'dev-mcp-server'] },
+      },
+      {
+        id: 'ccarp-3.3',
+        explanation: `In most production systems one constraint binds: either **accuracy** is below target while latency has headroom, or **latency** breaches the SLA while accuracy is fine. The objective asks you to pick the configuration change that relieves the binding constraint at the least cost to the other.
+
+Know what each lever moves:
+
+- **Retrieval depth** (top-k, reranking). More chunks raises recall and can fix accuracy failures where the answer was ranked just below the cut-off; it adds input tokens and some latency. A reranker over a larger candidate set improves precision at modest latency cost. Fewer chunks reduce latency and cost but risk dropping evidence.
+- **Model tier.** A larger tier can fix reasoning failures but adds latency and cost; a smaller tier cuts latency and cost and may reduce accuracy. It does nothing for failures caused by missing evidence.
+- **Caching.** Prompt caching cuts time to first token and input cost for repeated prefixes and has no effect on accuracy. It is close to a free latency win when a large stable prefix exists and hit rates are low.
+- **Call pattern.** Parallelising independent calls, merging small sequential calls, streaming for interactive users, or moving non-urgent work to batch. These usually change latency (or cost) without changing what the model sees, so accuracy is unaffected.
+
+The method: locate where the failure comes from using the telemetry. If accuracy failures trace to evidence that was not retrieved, change retrieval, not the model. If they trace to reasoning over correct evidence, consider tier or thinking. If latency is dominated by sequential calls, change the call pattern; if by time to first token on a long prefix, cache; if by long outputs, shorten output or use a faster tier. Then prefer the change that touches the other constraint least: caching and parallelisation are nearly accuracy-neutral, while a tier change moves both.`,
+        example: `**Telemetry: claims Q&A assistant. SLA p95 4.0 s; accuracy target 92%.**
+
+\`\`\`text
+Current: accuracy 93.5% (meets target), p95 5.6 s (breaches SLA)
+p95 breakdown:
+  query rewrite call (small tier)          0.7 s
+  retrieval (k=8) + rerank                 0.5 s
+  policy lookup tool  -- runs after the    1.3 s
+    answer draft call, sequentially
+  answer call: TTFT 1.9 s (24k-token prefix: 20k identical policy text,
+    cache hit rate 3%), generation 1.2 s
+\`\`\`
+
+Options: (1) move to a smaller answer tier: saves ~0.8 s but costs ~3 accuracy points, falling below target; (2) reduce k to 4: saves ~0.2 s and risks recall; (3) fix the prompt layout so the 20k policy prefix caches: saves most of the 1.9 s TTFT with no accuracy change; (4) run the policy lookup in parallel with retrieval: saves ~1.3 s. Options 3 and 4 together bring p95 to roughly 3 s with accuracy unchanged; option 1 relieves latency by breaking accuracy.`,
+        mistake: `**Mistake:** reaching for a model-tier change as the first lever for any performance complaint.
+
+**Why it is tempting:** it is one configuration line, and "use a faster model" or "use a smarter model" sounds like a direct answer to latency or accuracy.
+
+**How to recognise it:** no breakdown of where time or errors come from; the proposed change moves both constraints when the scenario says only one is binding.
+
+**Fix:** break down latency by step and accuracy failures by cause, then choose the lever acting on that cause with the smallest effect on the other constraint, usually caching or call-pattern changes for latency and retrieval changes for evidence-driven accuracy failures.`,
+        keyPoints: [
+          'Identify which constraint binds, then locate its cause in the telemetry before choosing a lever.',
+          'Caching and call-pattern changes reduce latency with little or no effect on accuracy.',
+          'Accuracy failures from missing evidence are fixed in retrieval (depth, reranking), not by changing model tier.',
+          'Tier changes move both latency and accuracy; use them when reasoning capability is the actual cause.',
+        ],
+        check: {
+          id: 'ccarp-3.3-check',
+          stem: 'A support assistant meets its latency SLA comfortably but misses its accuracy target. Error analysis shows that in most failures the correct article was retrieved at rank 6–9, while the prompt includes only the top 5. Which change fits?',
+          options: [
+            { id: 'a', text: 'Upgrade the answering model to a larger tier so that it reasons better over the retrieved articles.' },
+            { id: 'b', text: 'Retrieve 10, add a reranker, and keep the best 6.' },
+            { id: 'c', text: 'Add prompt caching for the system prompt so there is more latency headroom for future changes.' },
+            { id: 'd', text: 'Add few-shot examples showing the model how to answer when the evidence it is given is incomplete.' },
+          ],
+          correct: 'b',
+          why: 'The failures come from evidence ranked just below the cut-off, so increasing candidates with reranking fixes accuracy at a small latency cost that the headroom absorbs. A larger tier is tempting but cannot reason over articles it never sees.',
+        },
+        related: { architectLessons: ['4.5', '1.6'], devLessons: ['dev-cost', 'dev-model-selection'] },
+      },
+      {
+        id: 'ccarp-3.4',
+        explanation: `At scale, the dangerous failures are the quiet ones: nothing crashes, no error rate spikes, and a degraded outcome reaches users for days. The objective asks you to work backwards from a described failure to the **instrumentation gap** that let it pass, and to choose the monitoring that would have surfaced it.
+
+Typical undetected failures in agentic systems:
+
+- **Swallowed tool errors.** A tool fails (expired credential, schema change, timeout) and returns an empty result; the agent says "no records found". Request success rates stay at 100% because the model call succeeded.
+- **Behavioural drift.** A prompt, model version or upstream data change shifts outputs: more escalations, shorter answers, a new refusal pattern. Infrastructure metrics are flat.
+- **Runaway loops and cost.** An agent retries a failing tool 40 times per task; latency and token spend climb while the task eventually "succeeds".
+- **Partial subagent failure.** One subagent of five fails and the synthesis quietly omits its part.
+- **Truncation.** Outputs stop because of the output-token limit, and downstream parsers accept the partial output.
+
+The monitoring strategies that catch them:
+
+- **Distributed tracing** with a span for every model call, tool call and subagent, under one trace ID per task, so you can see what actually happened inside a "successful" request.
+- **Semantic and behavioural metrics,** not just HTTP metrics: tool error rate by error type, empty-result rate per tool, stop-reason distribution, turns and tokens per task, escalation and refusal rates, output length.
+- **Online evaluation:** sampling production traffic and grading it (with code checks or a calibrated LLM judge) for groundedness, correctness and policy compliance, with alerts on change.
+- **Baselines and anomaly alerts** on these distributions, segmented by tenant, channel or task type, because aggregates hide segment-level failure.
+
+The best answer is the one targeted at the failure's signature. If tool failures were disguised as empty results, the gap is the lack of tool-level error and empty-rate metrics, not a lack of LLM-judge sampling.`,
+        example: `**Postmortem excerpt: B2B order-status agent.**
+
+\`\`\`text
+Impact: 9 days; ~14% of order-status questions for one large tenant were
+  answered "I couldn't find that order".
+Cause: the tenant's ERP rotated its API token; the order_lookup tool
+  caught the 401 and returned {"orders": []}.
+Why not detected:
+  - API success rate 99.98% (model calls succeeded)
+  - p95 latency normal
+  - weekly LLM-judge sample: answers were polite and accurate given the
+    (empty) tool output, so they passed
+What would have caught it (in order of speed):
+  1. order_lookup emitting error_type=auth instead of an empty list, with an
+     alert on tool error rate per tenant
+  2. empty-result rate per tool per tenant vs 30-day baseline
+     (jumped from 0.4% to 14% on day 1)
+  3. trace-level dashboard: tool span status beside the final answer
+\`\`\``,
+        mistake: `**Mistake:** monitoring an agentic system only with infrastructure metrics (uptime, HTTP errors, latency) plus an occasional quality sample of final answers.
+
+**Why it is tempting:** those dashboards already exist for every other service, and the final answer is what users see.
+
+**How to recognise it:** the postmortem says "all dashboards were green"; no metric exists per tool, per subagent or per tenant; the judge graded answers without seeing tool outputs.
+
+**Fix:** trace every step, emit behavioural metrics (tool errors by type, empty-result rates, stop reasons, turns, tokens, escalations) segmented by tenant and task, baseline them, and grade sampled traces with the tool context visible.`,
+        keyPoints: [
+          'Silent failures pass infrastructure metrics: the model call succeeds while the outcome degrades.',
+          'Instrument each model call, tool call and subagent as spans under one trace ID per task.',
+          'Track behavioural metrics (tool error types, empty-result rate, stop reasons, turns, tokens) against baselines, segmented.',
+          'Choose the monitor that matches the failure signature; online quality grading complements but does not replace tool-level metrics.',
+        ],
+        check: {
+          id: 'ccarp-3.4-check',
+          stem: 'After a model version update, a research agent began hitting its output-token limit on 20% of reports, and downstream systems accepted the truncated reports. Which monitor would have surfaced this fastest?',
+          options: [
+            { id: 'a', text: 'An uptime check on the model endpoint with alerts on any HTTP 5xx error responses.' },
+            { id: 'b', text: 'A monthly human review of twenty randomly sampled reports by the research leads.' },
+            { id: 'c', text: 'A p95 latency alert on the report-generation step with a threshold set from last month.' },
+            { id: 'd', text: 'An alert on the share of responses ending in max_tokens.' },
+          ],
+          correct: 'd',
+          why: 'Truncation shows up directly in the stop-reason distribution, which moved from near zero to 20% on the day of the update. Human review would eventually catch it but monthly sampling is slow; uptime and latency checks stay green because calls succeed.',
+        },
+        related: { architectLessons: ['5.3', '2.2'], devLessons: ['dev-evals'] },
+      },
+      {
+        id: 'ccarp-3.5',
+        explanation: `Three retrieval architectures cover most scenarios, and corpus characteristics, query pattern and latency/cost limits decide between them.
+
+**Full-corpus context.** If the relevant corpus fits comfortably in the context window (a contract, a product manual, a few hundred pages), put all of it in the prompt and cache it. Quality is usually highest because nothing is lost to retrieval, and cross-document reasoning works. Cost per call is high unless many calls reuse the cached prefix within its lifetime; latency for the first call is high.
+
+**Pre-built RAG pipeline.** For large corpora (thousands to millions of documents) that change at a manageable rate, with high query volume and tight latency, index chunks ahead of time and retrieve a small set per query. It is fast and cheap per query; quality depends on chunking, embeddings, lexical matching and ranking.
+
+**Agentic search with tools.** The model issues searches, reads results, refines and follows references (grep over a repository, a search API, database queries). It suits exploratory, multi-hop questions, structured or fast-changing data that is awkward to index, and cases where exact matching matters. It costs more turns and latency per question.
+
+When indexing is chosen, maximise quality within the limits with **contextual retrieval**: before indexing, prepend to each chunk a short model-generated description situating it in its document (which company, which section, which period), and index that contextualised chunk in both an embedding index and a lexical (BM25-style) index. Combine both result sets, then **rerank** a larger candidate set down to the few chunks you pass to the model. The context-generation cost is paid once at indexing time and can be reduced with prompt caching of the source document.
+
+Specify a **fallback** for low-confidence retrieval: if top scores fall below a threshold or results conflict, broaden or rewrite the query, escalate to an agentic search step, or answer that the information was not found instead of letting the model guess.`,
+        example: `**Three corpora at one insurer.**
+
+\`\`\`text
+A  Policy wording for one product line: 180 pages, changes yearly,
+   ~3,000 questions/day from underwriters, each needing cross-references.
+   -> Full-corpus context, cached. Fits easily; cross-references need it all.
+B  2.4M historical claim notes, short, jargon-heavy, IDs and part numbers,
+   p95 budget 2 s, 50k queries/day.
+   -> Pre-built RAG with contextual retrieval:
+      chunk_context: "Claim {id}, {line of business}, {year}, section: {x}"
+      index:   embeddings + BM25 over contextualised chunks
+      retrieve: 50 candidates (hybrid) -> rerank -> top 8 to the model
+      fallback: if best rerank score < 0.35 -> rewrite query once;
+                still low -> answer "no matching claim notes found"
+C  Live reinsurance treaty positions in a SQL warehouse, analysts ask
+   ad-hoc multi-step questions, minutes of latency acceptable.
+   -> Agentic search: read-only SQL tool with schema descriptions.
+\`\`\``,
+        mistake: `**Mistake:** defaulting to a vector-only RAG pipeline for every corpus, and handling poor recall by raising top-k.
+
+**Why it is tempting:** RAG is the familiar pattern and vector search demos well on natural-language questions.
+
+**How to recognise it:** queries depend on exact identifiers or codes that embeddings blur; chunks lose their meaning out of context ("revenue grew 3%" with no company or period); a small corpus that would fit in context is chunked anyway; there is no behaviour defined for weak retrieval.
+
+**Fix:** pick the architecture from corpus size, change rate, query pattern and latency; when indexing, add contextual chunk descriptions, hybrid lexical and semantic retrieval, reranking and an explicit fallback.`,
+        keyPoints: [
+          'Small corpus needing cross-reference: full context with caching. Large, high-QPS corpus: indexed RAG. Exploratory or live structured data: agentic search.',
+          'Contextual retrieval prepends chunk-specific context before both embedding and lexical indexing.',
+          'Hybrid retrieval plus reranking over a larger candidate set improves precision within a small final budget.',
+          'Define a fallback for weak retrieval: rewrite, escalate to agentic search, or say the information was not found.',
+        ],
+        check: {
+          id: 'ccarp-3.5-check',
+          stem: 'An indexed RAG system over 800k maintenance logs misses queries by part number (for example "PN 7731-B"), while natural-language questions do well. Chunks are indexed with embeddings only. What should be added?',
+          options: [
+            { id: 'a', text: 'Replace RAG with full-corpus context so every log is in the prompt and nothing can be missed by retrieval.' },
+            { id: 'b', text: 'Increase top-k from 5 to 40 so that more embedding matches reach the answering model on every query.' },
+            { id: 'c', text: 'Move the answering step to a larger model tier that better understands technical part numbers.' },
+            { id: 'd', text: 'A lexical (BM25) index fused with the embeddings.' },
+          ],
+          correct: 'd',
+          why: 'Exact identifiers are matched well by lexical search and poorly by embeddings, so hybrid retrieval fixes this query pattern. Raising top-k is tempting but still ranks by embedding similarity and adds tokens; 800k logs will not fit in context.',
+        },
+        related: { architectLessons: ['5.6', '5.4'], devLessons: ['dev-tokens-context'] },
+      },
+      {
+        id: 'ccarp-3.6',
+        explanation: `Claude systems connect to other systems in three main ways, and latency, security and statefulness constraints decide which fits.
+
+**MCP (Model Context Protocol).** A standard way to expose tools, resources and prompts to any MCP-capable client. Strengths: discovery and reuse across clients (Claude Code, Agent SDK applications, desktop apps), a defined transport and authorisation model for remote servers, and the ability to maintain a session with the server. Costs: tool definitions consume context, a protocol hop adds a little latency, and third-party servers are a trust and supply-chain dependency. Choose MCP when several agents or clients need the same capability, when the capability is owned by a different team that should publish it once, or when you want standard authorisation and discovery.
+
+**Direct API or CLI calls.** Application code calls the API deterministically, or the agent runs a well-known CLI through a shell tool. Strengths: lowest latency and overhead, precise control, no extra service to run; CLIs the model already knows (git, cloud CLIs) need little context to describe. Costs: no standard discovery, security must be handled in your own code or sandbox, and shell access widens the agent's reach. Choose it for deterministic steps your code controls, latency-critical paths, or single-consumer integrations.
+
+**Agent-to-agent handoff.** Delegating a *goal* to another autonomous agent (often owned by another team or organisation) that keeps its own context, tools and state, rather than calling a function. Strengths: the other side encapsulates complex, stateful, long-running work and its own policies. Costs: less control and observability, asynchronous status handling, and the response is untrusted content crossing a trust boundary. Choose it when the remote side is genuinely agentic and owns its own domain, such as a partner's fulfilment agent.
+
+Constraint signals: hard latency budget → direct call; many consumers or cross-team ownership → MCP; long-running, stateful work owned elsewhere → handoff with explicit task status. Security cuts across all three: authenticate the caller, scope credentials, and treat anything coming back as data, not instructions.`,
+        example: `**Integration decisions for a retail operations platform.**
+
+\`\`\`text
+1 Price check inside checkout chat. Budget 150 ms, one consumer,
+  deterministic call made on every turn.
+  -> Direct API call from application code; result passed in context.
+2 Inventory, returns and store-hours capabilities wanted by 6 internal
+  agents and by Claude Code for the ops team.
+  -> One MCP server owned by the inventory team, remote transport with
+     OAuth, read-only tools by default.
+3 Carrier's claims process: the carrier runs its own agent that
+  investigates lost parcels over 1-3 days and asks follow-up questions.
+  -> Agent-to-agent handoff with a task ID, status polling or callbacks,
+     a minimal shared payload, and carrier responses treated as untrusted.
+\`\`\`
+
+Rejected alternatives: wrapping the carrier's process as an MCP tool would force a synchronous call to hide a multi-day stateful conversation; exposing price check through MCP adds a hop and context cost with no reuse benefit.`,
+        mistake: `**Mistake:** standardising on one mechanism everywhere ("everything is an MCP server" or "agents talk to agents for everything").
+
+**Why it is tempting:** uniformity is easier to govern and explain.
+
+**How to recognise it:** a latency-critical single-consumer call has gained a protocol hop and tool definitions in context; a multi-day stateful process is wrapped as a synchronous tool; partner agent responses are fed back into the model as trusted instructions.
+
+**Fix:** pick per integration: direct calls for deterministic or latency-critical paths, MCP for shared and reusable capabilities with standard authorisation, handoff for autonomous stateful work owned elsewhere, and treat every response as untrusted data.`,
+        keyPoints: [
+          'MCP: shared, discoverable capabilities across clients and teams, with standard transport and authorisation.',
+          'Direct API/CLI: deterministic, latency-critical or single-consumer paths with minimal overhead.',
+          'Agent-to-agent handoff: delegating goals to autonomous, stateful agents owned elsewhere, with explicit task status.',
+          'Across all three, authenticate, scope credentials and treat returned content as untrusted data.',
+        ],
+        check: {
+          id: 'ccarp-3.6-check',
+          stem: 'Five internal agents and the developer team’s Claude Code sessions all need read access to the same incident database, owned by the SRE team, with per-user authorisation. Which connection mechanism fits?',
+          options: [
+            { id: 'a', text: 'A remote MCP server owned by SRE, with OAuth.' },
+            { id: 'b', text: 'Direct database queries from each agent’s own application code using a shared read-only login.' },
+            { id: 'c', text: 'An SRE-owned incident agent that the other agents hand tasks to and poll for answers.' },
+            { id: 'd', text: 'A CLI tool installed in every agent sandbox that each agent runs through its shell tool.' },
+          ],
+          correct: 'a',
+          why: 'Many consumers, single ownership and per-user authorisation favour one MCP server with standard OAuth. Direct queries are tempting for speed but duplicate integration work and use a shared login that defeats per-user authorisation; a handoff adds an agent where a read tool suffices.',
+        },
+        related: { architectLessons: ['2.4', '2.1'], devLessons: ['dev-mcp-server', 'dev-api-access'] },
+      },
+      {
+        id: 'ccarp-3.7',
+        explanation: `There are two ways to give an agent what it might need. **Monolithic loading** puts everything up front: every tool definition, every reference document, the whole procedure library. **Progressive discovery** puts a compact index in context (names and one-line descriptions, a file tree, a table of contents) and lets the agent fetch details when it decides they are relevant: reading a Skill's body when its description matches, searching for a tool, opening a file, retrieving a section.
+
+The economics depend on four things:
+
+1. **Fraction actually used.** If a typical task uses 5% of the loaded material, monolithic loading pays for and attends to 95% irrelevant content. If nearly everything is used every time, discovery just adds steps.
+2. **Size relative to the window and to attention.** Large contexts cost more and dilute attention; important details in the middle of very long contexts are more easily missed. Progressive discovery keeps the working context small and focused.
+3. **Latency tolerance.** Each discovery step is another model turn or tool call. Interactive flows with tight latency budgets may not afford three lookups; background agents usually can.
+4. **Cache reuse.** A monolithic prefix that is identical across many calls caches well and can be cheap after the first call. A progressive strategy keeps the stable prefix small, which also caches well, and adds only task-specific content later.
+
+Rules of thumb: small, always-relevant material on a latency-sensitive path → load up front and cache. Large libraries where each task needs a small, unpredictable subset (many Skills, many tools, a big codebase) → progressive discovery with good descriptions so the agent finds the right item. Mixed cases → load the always-needed core and make the long tail discoverable.
+
+Discovery only works if the index is good. Vague descriptions cause the agent to miss relevant material or open everything. Write descriptions that say what each item does and when to use it, and measure whether the agent actually finds what it needs.`,
+        example: `**Agent with an internal procedures library.**
+
+\`\`\`text
+Library: 220 procedures, average 2,600 tokens each (~570k tokens total)
+Per task: median 2 procedures used, max 6
+Interactive? No: overnight reconciliation jobs, 10-minute budget per job
+Option M: load all procedures -> exceeds the context window; would need
+          splitting and still bury the relevant two
+Option P: package each procedure as a Skill; ~220 descriptions x ~40 tokens
+          = ~9k tokens always present; bodies loaded on demand
+Pilot (200 jobs): correct procedure found in 97% of jobs; 3% missed
+  because two descriptions were nearly identical -> rewritten
+\`\`\`
+
+Contrast: a checkout chat assistant that always needs the same 3,000-token returns policy on a 2-second budget should simply load the policy up front and cache it; a discovery step would add a turn of latency for no saving.`,
+        mistake: `**Mistake:** loading every tool and document "just in case", or the reverse, forcing discovery steps for small material that every request needs.
+
+**Why it is tempting:** up-front loading feels safe against misses; discovery feels modern and efficient.
+
+**How to recognise it:** monolithic contexts where answers cite a tiny fraction of the loaded content and quality drops as the library grows; or a latency-bound path doing several lookups for the same always-used content.
+
+**Fix:** measure the fraction used, the size and the latency budget; load the always-needed core and cache it, make the long tail discoverable with precise descriptions, and verify that discovery finds the right items.`,
+        keyPoints: [
+          'Decide with fraction used, size versus window, latency tolerance and cache reuse.',
+          'Large libraries with small, unpredictable per-task needs favour progressive discovery.',
+          'Small, always-relevant content on latency-sensitive paths favours up-front loading with caching.',
+          'Discovery depends on precise descriptions; measure whether the agent finds the right items.',
+        ],
+        check: {
+          id: 'ccarp-3.7-check',
+          stem: 'A voice assistant has a 1.5-second response budget and always needs the same 2,000-token menu and allergen list for every turn. Should it use progressive discovery?',
+          options: [
+            { id: 'a', text: 'Yes, because progressive discovery always lowers token use compared with loading context up front.' },
+            { id: 'b', text: 'Yes, packaging the menu as a Skill so that it is loaded only when the guest asks about food.' },
+            { id: 'c', text: 'No: load it up front and cache it.' },
+            { id: 'd', text: 'No, but drop the allergen list from the prompt so the context window stays as short as possible.' },
+          ],
+          correct: 'c',
+          why: 'The content is small and used on every turn, so a discovery step adds latency without saving anything, while caching makes the fixed prefix cheap. Packaging it as a Skill is tempting but adds a lookup turn on a tight budget; dropping allergens loses required information.',
+        },
+        related: { architectLessons: ['5.4', '3.2', '2.3'], devLessons: ['dev-tokens-context', 'dev-claude-code-extensions'] },
+      },
+      {
+        id: 'ccarp-3.8',
+        explanation: `Production integrations fail in recognisable patterns, and each pattern has a matching control. The skill is reading the trace or throughput data, naming the pattern and choosing the control that fixes it **without creating duplicate effects**.
+
+**Rate limiting.** Bursts of rate-limit responses during peaks. Controls: respect the retry-after information the API returns, shape traffic client-side (token bucket, concurrency limits, queues), spread non-urgent work out or move it to batch processing, and raise limits with the provider when sustained demand justifies it. Retrying immediately makes it worse.
+
+**Transient errors and overload.** Intermittent server errors, overload responses or timeouts. Controls: retry with exponential backoff, **jitter** (so clients do not retry in synchronised waves) and a maximum attempt count, plus a circuit breaker that stops hammering a dependency that is clearly down. Do not retry validation or authorisation errors; they will fail again.
+
+**Side-effecting tools.** Retries of calls that create, send, pay or update are safe only if repeating them has no extra effect. Controls: **idempotency keys** that let the downstream system recognise a repeat and return the original result, or a check-then-act pattern using a status lookup keyed by a stable request ID. Without these, any timeout-plus-retry can duplicate the action.
+
+**Sustained outage or capacity shortfall.** Controls: **fallback routing** to another region, deployment surface or model tier, chosen in advance and tested. Check that the fallback satisfies the same data-residency and feature requirements, and that quality on the fallback model is acceptable for the routed traffic; otherwise degrade gracefully (queue, show a delay message) rather than route.
+
+Read the evidence carefully. Errors arriving in synchronised spikes after each failure suggest missing jitter. Duplicates correlated with client-side timeouts point to idempotency. Errors concentrated on one region or model suggest fallback routing. A control that reduces one symptom but leaves the mechanism in place (longer timeouts, fewer retries) is usually the distractor.`,
+        example: `**Trace summary: document-generation service calling Claude and then a notification tool.**
+
+\`\`\`text
+09:00:00  1,200 jobs released by scheduler at once
+09:00:02  ~400 rate-limit responses
+09:00:03  all 400 retried after a fixed 1 s delay -> ~380 rate-limit responses
+09:00:05  retried again after 2 s -> ~350 ...  (waves every 1-4 s for 6 min)
+09:06:10  queue drains; 0 duplicates (notification tool uses job_id as
+          idempotency key)
+\`\`\`
+
+Pattern: synchronised retry waves from a burst release and deterministic backoff. Controls: release jobs through a client-side rate limiter sized to the organisation's limit, honour retry-after, and add jitter to backoff. Idempotency is already in place, which is why retries caused no duplicate notifications; it must be kept when the retry logic changes. Fallback routing to another region is not needed: the data shows self-inflicted throttling, not an outage.`,
+        mistake: `**Mistake:** adding or lengthening retries as a universal fix, or tuning timeouts and retry counts to make duplicate side effects rarer.
+
+**Why it is tempting:** retries make most transient errors disappear in testing, and fewer retries make duplicates less frequent.
+
+**How to recognise it:** retries apply to side-effecting calls with no idempotency key; backoff has no jitter; validation errors are retried; the proposed fix changes how often a race happens but not whether it can happen.
+
+**Fix:** match control to pattern: traffic shaping and retry-after for rate limits, backoff with jitter and circuit breakers for transient errors, idempotency keys or status checks for side-effecting calls, and pre-tested fallback routing for sustained outages.`,
+        keyPoints: [
+          'Rate limits: honour retry-after, shape traffic client-side, move non-urgent work to batch.',
+          'Transient errors: exponential backoff with jitter, bounded attempts and a circuit breaker; never retry validation errors.',
+          'Side-effecting calls: idempotency keys or status checks, so retries cannot duplicate effects.',
+          'Sustained outages: pre-tested fallback routing that still meets residency, feature and quality requirements.',
+        ],
+        check: {
+          id: 'ccarp-3.8-check',
+          stem: 'An agent’s calls to one regional endpoint have failed with overload errors for 40 minutes. Retries with backoff and jitter are in place. Another region is approved for the same data and serves the same model. What control is missing?',
+          options: [
+            { id: 'a', text: 'A larger maximum retry count so each request keeps trying until the regional endpoint recovers.' },
+            { id: 'b', text: 'Idempotency keys on every model request so that the retried calls cannot produce duplicates.' },
+            { id: 'c', text: 'A longer exponential backoff ceiling so that retries put less pressure on the overloaded region.' },
+            { id: 'd', text: 'Fallback routing to the approved second region.' },
+          ],
+          correct: 'd',
+          why: 'A sustained outage with an approved, equivalent alternative calls for fallback routing; retries only work for transient errors. Idempotency keys are tempting, but the problem is availability, not duplicate effects; more retries or longer backoff just wait longer.',
+        },
+        related: { architectLessons: ['2.2', '5.3'], devLessons: ['dev-api-access', 'dev-cost'] },
+      },
+    ],
+  },
   // @@NEXT_DOMAIN@@
 ];
