@@ -815,14 +815,14 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'When the index is unreachable, return `isError: true` with a transient error category, a retryable flag, and the query that was attempted.',
+        text: 'When the index is unreachable, return `isError: true` with a transient category and a retryable flag.',
         correct: true,
         whyItWorks: 'An explicit, retryable error tells the agent the search did not happen, so it can retry or report the gap instead of concluding nothing exists.',
         supportingClue: 'The index was down for 20 minutes, yet the tool returned the same empty list as a real no-match.',
       },
       {
         id: 'b',
-        text: 'Return `isError: true` for every empty result, so the agent never treats an empty list as evidence.',
+        text: 'Return `isError: true` for every empty result, with a note to retry, so the agent never treats an empty list as evidence.',
         correct: false,
         assumption: 'Empty results are too risky to trust, so they should always be treated as failures.',
         refutingFact: 'Valid empty results are common and meaningful for analysts; a confirmed absence is a real finding.',
@@ -831,7 +831,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'When nothing matches, return the five closest filings instead of an empty list so the agent always has something to work with.',
+        text: 'When nothing matches, return the five closest filings instead of an empty list so the agent has something to cite.',
         correct: false,
         assumption: 'Near matches are more useful to the agent than an empty list.',
         refutingFact: 'The report needs to know whether matching filings exist; substituting near matches blurs a meaningful negative result.',
@@ -840,14 +840,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'When the search runs and matches nothing, return a normal result stating zero matches and the scope searched, such as date range and filing types.',
+        text: 'When the search runs and finds nothing, return a normal result giving zero matches and the scope searched.',
         correct: true,
         whyItWorks: 'A successful, explicit zero-match result with its search scope lets the agent report a bounded negative finding, clearly distinct from an access failure.',
         supportingClue: 'Valid empty results are common and meaningful for analysts.',
       },
       {
         id: 'e',
-        text: 'Log upstream failures on the server for operators, and keep the agent-facing response unchanged.',
+        text: 'Log upstream failures on the server for operators to alert on, and keep the agent-facing response unchanged.',
         correct: false,
         assumption: 'Operational visibility on the server side is enough to manage outages.',
         refutingFact: 'The agent wrote a false "no filings" claim during the outage because its response looked identical to a valid empty result.',
@@ -1137,7 +1137,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Raise `max_tokens` so the JSON block is never cut off.',
+        text: 'Raise `max_tokens` on subagent calls so the JSON block is never cut off, even with many findings.',
         correct: false,
         assumption: 'Parse failures come from responses being truncated before the JSON closes.',
         refutingFact: 'The stem states responses are not being truncated; failures come from commentary and unescaped quotes.',
@@ -1146,7 +1146,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Add "Respond with valid JSON only and no commentary" to the subagent prompt.',
+        text: 'Add "Respond with valid JSON only, with no commentary and all quotes escaped" to the subagent prompt.',
         correct: false,
         assumption: 'A firmer instruction will eliminate formatting errors.',
         refutingFact: 'The coordinator needs output it can parse reliably, and a prompt instruction is probabilistic.',
@@ -1155,14 +1155,14 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Define a `record_findings` tool whose `input_schema` describes the finding fields, and force subagents to call it.',
+        text: 'Define a `record_findings` tool with an `input_schema` for findings and force subagents to call it.',
         correct: true,
         whyItWorks: 'Forcing a tool with an input schema removes JSON syntax failures, because findings arrive as structured tool input rather than text that must be parsed.',
         supportingClue: 'About 6% of responses fail to parse because of trailing commentary or unescaped quotes.',
       },
       {
         id: 'd',
-        text: 'Keep `publication_date` required and add "never guess dates" to the prompt.',
+        text: 'Keep `publication_date` required and add an instruction telling the model to never guess or infer dates.',
         correct: false,
         assumption: 'An instruction can stop fabrication even when the schema demands a value.',
         refutingFact: 'Many pages show no date at all, yet the schema requires a date string for every finding.',
@@ -1171,7 +1171,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Make `publication_date` nullable, with an optional note field, so the model can record that a page shows no date.',
+        text: 'Make `publication_date` nullable, with an optional note, so undated pages can be recorded honestly.',
         correct: true,
         whyItWorks: 'Allowing an explicit null removes the pressure to fabricate a date when the page has none, and the note preserves why.',
         supportingClue: 'Fabricated dates appear on pages that show no date, while the schema requires the field.',
@@ -1303,7 +1303,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Ask the same writer conversation to review the report two more times before delivery.',
+        text: 'Ask the same writer conversation to review the report two more times, focusing on citations, before delivery.',
         correct: false,
         assumption: 'More review passes in the same conversation will catch more errors.',
         refutingFact: 'The review happens in the same conversation that produced the citations, so it shares the reasoning that led to the errors.',
@@ -1312,14 +1312,14 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Run the review in an independent Claude instance that receives only the draft and the cited source excerpts, not the writer\'s reasoning.',
+        text: 'Review in an independent Claude instance given only the draft and cited excerpts, not the writer\'s reasoning.',
         correct: true,
         whyItWorks: 'An independent reviewer judges each claim against its excerpt without inheriting the writer\'s assumptions, so it is more likely to notice a mismatch.',
         supportingClue: 'The writer reviews its own work in the same conversation, yet misattributions slip through.',
       },
       {
         id: 'c',
-        text: 'Keep a single pass over the whole report but give the reviewer a longer, more detailed checklist prompt.',
+        text: 'Keep a single review pass over the whole report but give the reviewer a longer, more detailed checklist prompt.',
         correct: false,
         assumption: 'A more thorough checklist compensates for reviewing everything at once.',
         refutingFact: 'Reports average 40 cited claims across 8 sections, and one pass over all of them dilutes attention.',
@@ -1328,7 +1328,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Verify citations in per-section passes, checking each claim against its cited excerpt, then run a separate pass across sections for consistency.',
+        text: 'Verify citations section by section against their excerpts, then run one cross-section consistency pass.',
         correct: true,
         whyItWorks: 'Smaller per-section passes keep attention on each claim-source pair, and a cross-section pass catches inconsistencies that local checks cannot see.',
         supportingClue: 'Reports average 40 cited claims across 8 sections, reviewed in one pass.',
