@@ -726,7 +726,7 @@ CI output improved, but developers using Claude Code interactively in the same r
     options: [
       {
         id: 'a',
-        text: 'Raise the attempt limit from three to ten so the model has more chances to find a passing change.',
+        text: 'Raise the attempt limit from three to ten so the model has more chances to land on a passing change.',
         correct: false,
         assumption: 'More attempts compensate for vague feedback.',
         refutingFact: 'Attempts repeat the same mistake because the feedback carries no new information; more identical rounds add cost, not insight.',
@@ -735,7 +735,7 @@ CI output improved, but developers using Claude Code interactively in the same r
       },
       {
         id: 'b',
-        text: 'Send the runner\'s exact failure output: test name, expected versus actual values, and the stack location.',
+        text: 'Send the runner\'s exact failure output: test name, expected and actual values, and stack location.',
         correct: true,
         whyItWorks: 'Concrete failure output shows exactly how the attempt was wrong, so the next attempt can target the actual discrepancy instead of guessing.',
         supportingClue: 'The script already has the full runner output and assertion diff but only sends "still fails".',
@@ -760,7 +760,7 @@ CI output improved, but developers using Claude Code interactively in the same r
       },
       {
         id: 'e',
-        text: 'Include a concrete input/output example: January 31, 2026 plus one month should give February 28, 2026.',
+        text: 'Include a concrete example: January 31, 2026 plus one month should give February 28, 2026.',
         correct: true,
         whyItWorks: 'A specific example pins down the edge-case behavior the model keeps getting wrong, leaving no room to interpret "add a month" differently.',
         supportingClue: 'The failing case is date arithmetic at a month boundary.',
@@ -1209,14 +1209,14 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
     options: [
       {
         id: 'a',
-        text: 'Temporarily stop posting performance findings on PRs while still logging them offline for evaluation.',
+        text: 'Pause posting performance findings on PRs, while still logging them offline for evaluation.',
         correct: true,
         whyItWorks: 'Removing the low-precision category from PRs immediately restores trust in the high-precision ones, while offline logging keeps data for improving the category.',
         supportingClue: 'Performance findings are accepted only 20% of the time and are causing developers to ignore all comments.',
       },
       {
         id: 'b',
-        text: 'Keep posting performance findings but label each one "low confidence" so developers can skip them.',
+        text: 'Keep posting performance findings but label each one "low confidence" so developers know they can skip them.',
         correct: false,
         assumption: 'Labeling noise makes it harmless.',
         refutingFact: 'Developers already ignore all bot comments because of the performance noise; labeled noise still fills PRs.',
@@ -1225,7 +1225,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'c',
-        text: 'Add "Only report performance issues you are certain about" to the prompt and keep posting.',
+        text: 'Add "Only report performance issues you are certain about" to the prompt and keep posting them on PRs.',
         correct: false,
         assumption: 'A certainty instruction will raise performance precision quickly.',
         refutingFact: 'The team expects weeks of criteria work, which shows a vague certainty instruction will not fix a 20% acceptance rate.',
@@ -1234,14 +1234,14 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'd',
-        text: 'Rewrite performance criteria with explicit conditions and examples, and measure acceptance on labeled samples before re-enabling.',
+        text: 'Refine performance criteria with examples and validate them on labeled samples before re-enabling.',
         correct: true,
-        whyItWorks: 'Explicit conditions plus measurement against labeled samples give an objective bar for bringing the category back, so it returns only once it no longer harms trust.',
+        whyItWorks: 'Concrete criteria and examples plus measurement against labeled samples give an objective bar for bringing the category back, so it returns only once it no longer harms trust.',
         supportingClue: 'Rewriting the criteria will take weeks of iteration, which needs a measurable re-enable bar.',
       },
       {
         id: 'e',
-        text: 'Turn off the review bot entirely until every category reaches 85% acceptance.',
+        text: 'Turn off the review bot entirely until every category, including performance, reaches 85% acceptance.',
         correct: false,
         assumption: 'Partial service is worse than none while quality is mixed.',
         refutingFact: 'Correctness and security findings are already accepted 85% and 80% of the time and are valuable.',
@@ -1697,7 +1697,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
     options: [
       {
         id: 'a',
-        text: 'Have the coordinator abort the whole triage whenever any subagent reports an error.',
+        text: 'Have the coordinator abort the whole triage and alert the engineer whenever any subagent reports an error.',
         correct: false,
         assumption: 'Partial triage is more dangerous than none.',
         refutingFact: 'Three of five subagents returned valid results that would help the engineer.',
@@ -1706,7 +1706,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'b',
-        text: 'Have subagents retry 403 responses with exponential backoff up to ten times before giving up.',
+        text: 'Have subagents retry 403 responses with exponential backoff up to ten times before reporting an empty list.',
         correct: false,
         assumption: 'The 403 is a transient error that will clear on retry.',
         refutingFact: 'The artifacts had expired; no number of retries will make them reappear.',
@@ -1715,14 +1715,14 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'c',
-        text: 'Subagents return structured status: what they attempted, the error type (expired artifact, not retryable), and any partial results.',
+        text: 'Subagents return a structured status: what was attempted, the error type, retryability, and partial results.',
         correct: true,
         whyItWorks: 'Structured failure context separates "fetch failed" from "no failures found" and tells the coordinator retrying will not help, so it cannot mistake a failure for a clean result.',
         supportingClue: 'The subagents hit 403 errors on expired artifacts but returned an empty success.',
       },
       {
         id: 'd',
-        text: 'Instruct the coordinator to treat every empty failures list as suspicious and rerun that CI job.',
+        text: 'Instruct the coordinator to treat every empty failures list as suspicious and automatically rerun that CI job.',
         correct: false,
         assumption: 'An empty list is usually a hidden failure.',
         refutingFact: 'Empty results can be valid; the real fix is for subagents to report failure explicitly instead of returning empty success.',
@@ -1731,7 +1731,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'e',
-        text: 'Merge all five fetches into a single subagent so any error is easier for the coordinator to notice.',
+        text: 'Merge all five fetches into a single subagent so any error is easier for the coordinator to notice and report.',
         correct: false,
         assumption: 'Consolidation surfaces errors.',
         refutingFact: 'The problem is how the failure is represented; a single subagent could still return empty lists for the expired jobs.',
@@ -1740,7 +1740,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'f',
-        text: 'The coordinator reports the three analyzed jobs and lists two as "logs unavailable (artifact expired)" with a next step, such as re-running them.',
+        text: 'The coordinator reports three analyzed jobs and marks two as "logs unavailable (expired)" with a next step.',
         correct: true,
         whyItWorks: 'The engineer gets the useful partial triage and a clear statement of what is unknown and how to fill the gap, instead of a false all-clear.',
         supportingClue: 'Three subagents returned valid results while two jobs\' logs had expired.',
@@ -1817,14 +1817,14 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
     options: [
       {
         id: 'a',
-        text: 'Measure accuracy per segment (patch, minor, major, lockfile-only) on stratified samples big enough for each segment before reducing its review.',
+        text: 'Measure accuracy per segment (patch, minor, major, lockfile-only) on stratified samples large enough for each.',
         correct: true,
         whyItWorks: 'Per-segment measurement exposes weak segments that the aggregate hides, and stratified samples give each segment enough cases to trust the number.',
         supportingClue: 'Overall accuracy was 96%, but major bumps were only 70% on 40 cases.',
       },
       {
         id: 'b',
-        text: 'Auto-merge whenever Claude\'s confidence is at least 0.9, and send the rest to human review.',
+        text: 'Auto-merge whenever Claude\'s self-reported confidence is at least 0.9, and send the rest to human review.',
         correct: false,
         assumption: 'Self-reported confidence tracks correctness.',
         refutingFact: 'Confidence averaged 0.93 on both correct and incorrect calls, so it does not separate them.',
@@ -1833,7 +1833,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'c',
-        text: 'Remove human review for all dependency bumps, since 96% overall accuracy beats the 95% target.',
+        text: 'Remove human review for all dependency bumps that pass CI, since 96% overall accuracy beats the 95% target.',
         correct: false,
         assumption: 'Aggregate accuracy represents every kind of PR.',
         refutingFact: 'The pilot was mostly patch bumps; major bumps were only 70% accurate.',
@@ -1842,7 +1842,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'd',
-        text: 'Add "be especially careful with major-version bumps" to the prompt and auto-merge every segment.',
+        text: 'Add "be especially careful with major-version bumps" to the prompt and then auto-merge every segment that passes CI.',
         correct: false,
         assumption: 'A prompt warning fixes the weak segment.',
         refutingFact: 'Nothing measures whether the warning raises the 70% major-bump accuracy before auto-merging begins.',
@@ -1851,7 +1851,7 @@ For a week no email has arrived: \`notes.md\` is empty and the step is still run
       },
       {
         id: 'e',
-        text: 'Keep human review for major-version bumps and any unvalidated segment; auto-approve only segments meeting the target.',
+        text: 'Keep human review for major bumps and unvalidated segments; auto-approve only segments that meet the target.',
         correct: true,
         whyItWorks: 'Routing by measured segment accuracy automates where Claude is proven reliable and keeps humans on the segment where it is not.',
         supportingClue: 'Major-version bumps were only 70% accurate, far below the 95% target.',

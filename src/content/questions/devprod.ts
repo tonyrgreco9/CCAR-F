@@ -492,9 +492,9 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'For write statements, return `isError: true` with a `permission` category, `isRetryable: false`, and a note that the replica is read-only and changes go through a reviewed migration.',
+        text: 'For writes, return `isError: true`, a `permission` category, `isRetryable: false`, and a note that the replica is read-only.',
         correct: true,
-        whyItWorks: 'Marking the failure as a non-retryable permission error tells the agent that rewriting the SQL cannot help, and the guidance redirects it to drafting a migration script, which stops the five-retry loop.',
+        whyItWorks: 'Marking the failure as a non-retryable permission error tells the agent that rewriting the SQL cannot help, and the read-only note explains why, which stops the five-retry loop.',
         supportingClue: 'The agent retries a failed UPDATE five times with rewritten SQL against a read-only replica.',
       },
       {
@@ -508,7 +508,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Include the raw database driver stack trace in the result text so the agent has full detail to diagnose any failure.',
+        text: 'Include the raw database driver stack trace and error code in the result text so the agent can diagnose any failure.',
         correct: false,
         assumption: 'More low-level detail lets the model work out the right recovery.',
         refutingFact: 'Both failure patterns in the stem come from missing category and retry guidance; a stack trace does not say whether a retry can help.',
@@ -517,7 +517,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'For statement timeouts, return `isError: true` with a `transient` category, `isRetryable: true`, and a hint to narrow the time range or filter on an indexed column.',
+        text: 'For timeouts, return `isError: true`, a `transient` category, `isRetryable: true`, and a hint to narrow the query.',
         correct: true,
         whyItWorks: 'Flagging the timeout as an error, not an empty result, stops the agent from claiming the data does not exist, and the retry hint gives it a concrete way to reformulate the heavy aggregate query.',
         supportingClue: 'After 30-second timeouts the agent tells the engineer that the data does not exist.',
@@ -1268,7 +1268,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Fix a typo in an error message in `DispatchController.java`; the ticket gives the exact corrected text.',
+        text: 'Fix a typo in an error message in `DispatchController.java`; the ticket gives the exact corrected text to use.',
         correct: false,
         assumption: 'Any change to production code deserves a plan first.',
         refutingFact: 'The change is one string in one file, and the ticket gives the exact corrected text.',
@@ -1286,14 +1286,14 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Replace the deprecated `hfs-rpc` client with gRPC in all 30 services that use it, where no cutover approach has been chosen.',
+        text: 'Replace the deprecated `hfs-rpc` client with gRPC across all 30 services; no cutover approach is chosen yet.',
         correct: true,
-        whyItWorks: 'It spans 30 services in two languages with an unsettled approach, so read-only exploration and a reviewed plan prevent sweeping edits built on the wrong cutover strategy.',
-        supportingClue: 'Thirty services, both languages, and no cutover approach chosen yet.',
+        whyItWorks: 'It spans 30 services with an unsettled approach, so read-only exploration and a reviewed plan prevent sweeping edits built on the wrong cutover strategy.',
+        supportingClue: 'Thirty services are affected and no cutover approach has been chosen yet.',
       },
       {
         id: 'd',
-        text: 'Rename a private helper used only within one Go file to follow the naming convention in CLAUDE.md.',
+        text: 'Rename a private helper used only within one Go file so it follows the naming convention documented in CLAUDE.md.',
         correct: false,
         assumption: 'Renames are risky enough to plan first.',
         refutingFact: 'The helper is private and used only within one Go file, with the convention already defined.',
@@ -1302,7 +1302,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Make shipment cancellation idempotent across the API, the dispatch queue consumer, and the ops schema, where deduplication placement is undecided.',
+        text: 'Make shipment cancellation idempotent across the API, queue consumer, and schema; dedup placement is undecided.',
         correct: true,
         whyItWorks: 'The change crosses three components and has an open design question, so a plan lets the engineer settle where deduplication lives before Claude edits code.',
         supportingClue: 'It touches the API, queue consumer, and schema, and the team hasn’t agreed where deduplication should live.',
@@ -1487,7 +1487,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Submit the nightly work through the Message Batches API, one request per class, using the class’s fully qualified name as `custom_id`.',
+        text: 'Submit the nightly work via the Message Batches API, one request per class, with its qualified name as `custom_id`.',
         correct: true,
         whyItWorks: 'Batch processing costs roughly half as much and fits work with no deadline before morning; a `custom_id` per class maps each result back to its class reliably.',
         supportingClue: 'Nobody needs results before the next morning, and cost matters.',
@@ -1503,7 +1503,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Let each batch request run a multi-turn tool loop that reads referenced classes before writing its summary.',
+        text: 'Let each batch request run a multi-turn tool loop that reads the classes it references before writing its summary.',
         correct: false,
         assumption: 'Batch requests can run agentic tool loops like interactive sessions.',
         refutingFact: 'Each summary needs only that class’s source, and batch requests are independent single requests without a client-driven tool loop.',
@@ -1512,21 +1512,21 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'After each batch ends, resubmit only the failed `custom_id`s, first splitting oversized classes into chunks summarized separately.',
+        text: 'After each batch, resubmit only the failed `custom_id`s, first splitting oversized classes into chunks.',
         correct: true,
         whyItWorks: 'Retrying only failures keeps cost down, and fixing the cause first — chunking classes that exceed the context limit — makes the retry succeed instead of failing the same way.',
         supportingClue: '3% failed, mostly because a few generated classes exceeded the context limit.',
       },
       {
         id: 'e',
-        text: 'Serve engineers’ urgent single-class requests through the standard synchronous Messages API rather than the batch.',
+        text: 'Serve engineers’ urgent single-class requests through the synchronous Messages API, not the batch.',
         correct: true,
         whyItWorks: 'Batches have no latency guarantee, so on-demand work needs a synchronous call; the two paths serve different latency needs.',
         supportingClue: 'Engineers sometimes need one class summarized immediately while debugging.',
       },
       {
         id: 'f',
-        text: 'Queue engineers’ urgent single-class requests into the next nightly batch so all summaries share one pipeline.',
+        text: 'Queue engineers’ urgent single-class requests into the next nightly batch so all summaries share one cheap pipeline.',
         correct: false,
         assumption: 'One pipeline for all requests is simpler and cheaper.',
         refutingFact: 'Engineers need these summaries immediately while debugging.',
@@ -1563,14 +1563,14 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Run the review in an independent Claude instance that did not write the code and lacks the authoring session’s reasoning.',
+        text: 'Run the review in an independent Claude instance that did not write the code or see the author’s reasoning.',
         correct: true,
         whyItWorks: 'An independent reviewer reads the code without the author’s assumptions, so it notices defects the authoring session rationalized away.',
         supportingClue: "Asking the authoring session to 'review your changes' found almost nothing.",
       },
       {
         id: 'c',
-        text: 'Review all 45 files in one pass with a larger context window so the reviewer can see everything at once.',
+        text: 'Review all 45 files in one pass with a larger context window so the reviewer can compare every file at once.',
         correct: false,
         assumption: 'Seeing every file at once is the best way to catch everything.',
         refutingFact: 'The team needs both file-level bugs and specific cross-file contract checks across 45 files, and one giant pass dilutes attention.',
@@ -1579,7 +1579,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Run per-file passes for local defects, plus a separate integration pass focused on cross-file contracts such as shared message definitions.',
+        text: 'Run per-file passes for local bugs plus one integration pass on cross-file contracts such as message fields.',
         correct: true,
         whyItWorks: 'Per-file passes give each file full attention for local bugs, and a dedicated integration pass targets the Java-client/Go-server contract mismatches that no single-file review can see.',
         supportingClue: 'The review must catch both file-level bugs and cross-file problems such as client and server disagreeing on a field.',
@@ -1824,14 +1824,14 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Have Claude keep a notes file such as `trace-notes.md` with exact identifiers, topics, line numbers, and open hypotheses, and re-read it after each compaction.',
+        text: 'Have Claude keep `trace-notes.md` with exact names, topics, and line numbers, and re-read it after each compaction.',
         correct: true,
         whyItWorks: 'A file on disk survives compaction verbatim, so exact identifiers that summaries lose remain available, and re-reading it restores them without new searches.',
         supportingClue: 'After `/compact`, exact class names, topics, partitions, and line numbers were lost and re-searched.',
       },
       {
         id: 'b',
-        text: 'Use `/clear` instead of `/compact` whenever the context fills, then re-explain the bug to Claude from memory.',
+        text: 'Use `/clear` instead of `/compact` whenever the context fills, then re-explain the bug to Claude from her own memory.',
         correct: false,
         assumption: 'A clean slate is better than a lossy summary.',
         refutingFact: 'She is continuing the same bug, and `/clear` discards even the general story that compaction kept.',
@@ -1840,7 +1840,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Paste the findings into the root CLAUDE.md so that they reload automatically at the start of every session.',
+        text: 'Paste the findings into the root CLAUDE.md so that they reload automatically at the start of every new session.',
         correct: false,
         assumption: 'Always-loaded memory is a good store for working notes.',
         refutingFact: 'The findings belong to one investigation, while the root CLAUDE.md is shared team configuration loaded for everyone.',
@@ -1858,7 +1858,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Run `/compact` with instructions to preserve exact identifiers and open hypotheses rather than accepting a generic summary.',
+        text: 'Run `/compact` with instructions to keep exact identifiers and open hypotheses, not a generic summary.',
         correct: true,
         whyItWorks: 'Focus instructions steer the summary toward the details she needs, so compaction keeps the session going on the same bug while losing less.',
         supportingClue: 'A generic compaction kept the general story but dropped exact identifiers, and she wants to stay in this session.',

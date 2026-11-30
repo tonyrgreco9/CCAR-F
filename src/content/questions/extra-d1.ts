@@ -187,7 +187,7 @@ The coordinator often sends database questions to \`code-reader\`, which greps f
       },
       {
         id: 'b',
-        text: 'Rewrite each description to say what the subagent investigates, which sources it uses, and when to pick it over the other.',
+        text: 'Rewrite each description to say what it investigates, which sources it uses, and when to pick it.',
         correct: true,
         whyItWorks: 'The coordinator chooses a subagent from its description. Specific descriptions such as "answers questions about table contents by querying the ops replica" let it route database questions correctly.',
         supportingClue: 'The descriptions are "Helps with code" and "Helps with data", and database questions are going to the code reader.',
@@ -212,7 +212,7 @@ The coordinator often sends database questions to \`code-reader\`, which greps f
       },
       {
         id: 'e',
-        text: 'Restrict each tools list to its job: drop Edit and Bash from both, and give the ops-database query tool to schema-reader only.',
+        text: 'Restrict each tools list: drop Edit and Bash from both, and give only schema-reader the ops-database tool.',
         correct: true,
         whyItWorks: 'Tool restrictions in the definition are enforced by configuration, so a read-only investigator simply cannot edit files, and only the data subagent can reach the replica.',
         supportingClue: 'Both subagents are meant to be read-only, yet both carry Edit and Bash, and one edited a migration.',
@@ -347,7 +347,7 @@ When the top results are paywalled, off-topic, or all from one blog, subagents s
     options: [
       {
         id: 'a',
-        text: 'List the three concerns as separate items and issue the lookups for all of them in one turn, keyed to the customer already verified.',
+        text: 'Split the message into three concerns and issue all their lookups in one turn, using the verified customer.',
         correct: true,
         whyItWorks: 'Decomposing the message and investigating the independent concerns in parallel, with shared context from the single verification, removes repeated get_customer calls and serial turns.',
         supportingClue: 'The three investigations are independent lookups on the same, already verified account.',
@@ -372,7 +372,7 @@ When the top results are paywalled, off-topic, or all from one blog, subagents s
       },
       {
         id: 'd',
-        text: 'After the lookups return, write one reply that addresses each concern, checks how they interact, and states each outcome.',
+        text: 'After the lookups return, send one reply that covers every concern, how they interact, and each outcome.',
         correct: true,
         whyItWorks: 'Synthesizing a unified resolution makes sure no concern is dropped, as the plan-only answer did, and catches interactions such as a refund and a plan change on the same bill.',
         supportingClue: 'The current final message answered only the plan question and ignored the other two concerns.',

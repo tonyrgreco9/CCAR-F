@@ -66,14 +66,14 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Two or three example findings, each written with location, issue, severity, and suggested fix in the same layout.',
+        text: 'Two or three example findings, each with location, issue, severity, and suggested fix in the same layout.',
         correct: true,
         whyItWorks: 'Examples show the exact shape every finding should take, which fixes the inconsistent format that 35 lines of instructions did not; each example is also a model of an actionable comment.',
         supportingClue: 'The instructions already list the four parts, yet comments still omit lines or fixes or turn into prose.',
       },
       {
         id: 'b',
-        text: 'Fifteen more instruction lines specifying the order, length, and wording of each part of a comment.',
+        text: 'Fifteen more instruction lines specifying the exact order, length, and wording for each part of every comment.',
         correct: false,
         assumption: 'The format drifts because the instructions are not detailed enough.',
         refutingFact: 'The prompt already has 35 lines that name every part of a finding, and output still varies; more rules give more text to interpret, not a demonstration.',
@@ -91,14 +91,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'An example pair: an empty catch in telemetry judged acceptable with its reason, and one in billing judged blocking with its reason.',
+        text: 'An example pair: an empty catch in telemetry judged acceptable and one in billing judged blocking, with reasons.',
         correct: true,
         whyItWorks: 'Contrasting an accepted pattern with a genuine issue of the same shape, with the reasoning shown, teaches the distinction (best-effort convention versus lost data) so it generalizes to similar constructs, cutting false positives without hiding real bugs.',
         supportingClue: 'The same empty-catch construct is acceptable in telemetry and a real bug in billing.',
       },
       {
         id: 'e',
-        text: 'Exclude the `telemetry/` directory from review so its empty catch blocks are never flagged.',
+        text: 'Exclude the `telemetry/` directory from automated review so its empty catch blocks are never flagged.',
         correct: false,
         assumption: 'The false positives come from one directory, so removing it removes the problem.',
         refutingFact: 'The model also misses the genuine billing case; excluding telemetry does not teach it what makes the billing catch a bug, and it hides any real telemetry defects.',
