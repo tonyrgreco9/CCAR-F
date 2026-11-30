@@ -182,7 +182,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Record per-request token usage from each API response against the tenant ID in the platform\'s own metering store, in near real time.',
+        text: 'Meter token usage from every API response against its tenant ID in the platform\'s own store, in near real time.',
         correct: true,
         whyItWorks: 'Per-tenant enforcement needs per-tenant attribution; the usage fields on every response, keyed by tenant, give a running balance that the gateway can check.',
         supportingClue: 'Spend is visible only in aggregate in the provider console, and all tenants share one workspace.',
@@ -207,14 +207,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Check each tenant\'s remaining budget in the gateway before every call, and throttle or degrade that tenant once its limit is hit.',
+        text: 'Check each tenant\'s remaining budget in the gateway before every call, and throttle that tenant once its limit is hit.',
         correct: true,
         whyItWorks: 'A pre-call check in the gateway is deterministic and per tenant: a looping tenant is stopped at its limit while every other tenant keeps working.',
         supportingClue: 'All calls already pass through the platform\'s own API gateway, and only the offending tenant should be affected.',
       },
       {
         id: 'e',
-        text: 'Lower max_tokens for all tenants so a looping integration produces smaller responses and drains its budget more slowly.',
+        text: 'Lower max_tokens for every tenant so that a looping integration produces smaller responses and drains its budget more slowly.',
         correct: false,
         assumption: 'Slowing the burn rate is equivalent to enforcing a budget.',
         refutingFact: 'The loop ran unattended for 31 hours; slowing it only delays the overrun, and the cap degrades every tenant\'s answers.',

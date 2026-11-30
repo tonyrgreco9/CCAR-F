@@ -652,7 +652,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Read the full file again so the function is fresh in context.',
+        text: 'Read the whole file again from the top so the function\'s surrounding code is in context.',
         correct: false,
         assumption: 'Assumes a complete read is needed to understand one function.',
         refutingFact: 'Only `mapPractitionerRole` is relevant, and reading the 9,000-line file once already filled the context noticeably.',
@@ -668,7 +668,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Glob for `**/fhirMappers*.ts` to locate the function.',
+        text: 'Glob for `**/fhirMappers*.ts` to narrow down where the function is defined.',
         correct: false,
         assumption: 'Assumes Glob can locate code inside a file.',
         refutingFact: 'The file path is already known; Glob matches file names, not functions within a file.',
@@ -677,7 +677,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Run `head -n 500` on the file through Bash and look for the function there.',
+        text: 'Run `head -n 500` on the file through Bash and scan those lines for the function.',
         correct: false,
         assumption: 'Assumes the function is near the top of the file.',
         refutingFact: 'The stem says the function\'s position in the file is unknown.',
@@ -686,7 +686,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Read the file with an offset and limit that cover just that function and its direct helpers.',
+        text: 'Read just the function\'s span using offset and limit, plus its direct helpers.',
         correct: true,
         whyItWorks: 'Read with offset and limit loads only the relevant span, so Claude can study the function in detail without pulling 9,000 lines into context.',
         supportingClue: 'Only one function is relevant, and a full read already filled the context.',
@@ -925,7 +925,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Add an `argument-hint` so engineers know what to pass when invoking it.',
+        text: 'Add an `argument-hint` so engineers pass the target lockfile explicitly when invoking it.',
         correct: false,
         assumption: 'Assumes the complaints come from engineers using the skill incorrectly.',
         refutingFact: 'The problems are the volume of intermediate output in the working context and the need to prevent file changes; neither depends on arguments.',
@@ -934,7 +934,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Set `context: fork` so the skill runs in an isolated subagent context and returns only its summary.',
+        text: 'Set `context: fork` so the audit runs in a subagent and returns only its summary.',
         correct: true,
         whyItWorks: 'A forked context keeps the thousands of lines of audit output inside the skill\'s own subagent, and only the final summary comes back to the engineer\'s session.',
         supportingClue: 'Engineers invoke it mid-feature and complain that its intermediate output floods their working context.',
@@ -950,14 +950,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Set `allowed-tools` to read-only tools plus the specific audit commands, excluding Edit and Write.',
+        text: 'Limit `allowed-tools` to read-only tools and the audit commands, with no Edit or Write.',
         correct: true,
         whyItWorks: 'Restricting the skill\'s tools enforces the read-only requirement in configuration instead of relying on instructions.',
         supportingClue: 'Security "requires that the audit can never modify files."',
       },
       {
         id: 'e',
-        text: 'Expand the `description` to tell Claude to keep the audit output short.',
+        text: 'Expand the `description` to tell Claude to summarize audit output instead of echoing it.',
         correct: false,
         assumption: 'Assumes instructing brevity will keep the tool output from entering context.',
         refutingFact: 'The thousands of lines are produced by the audit commands themselves; the description shapes when the skill is chosen, not how much tool output lands in context.',
@@ -1036,14 +1036,14 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Storybook conventions for `*.stories.tsx` files, which sit beside components in `apps/web` and `packages/ui`.',
+        text: 'Storybook conventions for `*.stories.tsx` files in both `apps/web` and `packages/ui`.',
         correct: true,
         whyItWorks: 'The conventions apply to one file type scattered across several directories, which is exactly what a glob-scoped rule handles from a single file.',
-        supportingClue: 'Stories "sit beside components" in more than one package.',
+        supportingClue: 'Story files live in two packages, `apps/web` and `packages/ui`, and share one convention.',
       },
       {
         id: 'b',
-        text: 'The rule that Claude must not modify anything in `infra/` without a reviewed plan.',
+        text: 'The rule that Claude must never modify anything in `infra/` without a reviewed, approved plan.',
         correct: false,
         assumption: 'Assumes an infra rule only matters when Claude is already working on infra files.',
         refutingFact: 'The rule must hold before Claude touches infra at all, including from a task that starts elsewhere; conditional loading triggers only after matching files are involved.',
@@ -1052,7 +1052,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'The commit-message format required for every change.',
+        text: 'The commit-message format the team requires for every change, in every package of the repo.',
         correct: false,
         assumption: 'Assumes all conventions are better as rules to keep CLAUDE.md short.',
         refutingFact: 'The format applies to "every change", so it is relevant regardless of which files Claude touches.',
@@ -1061,14 +1061,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'SQL migration conventions for `**/migrations/*.sql`, which exist in both `services/api` and `jobs/`.',
+        text: 'SQL conventions for `**/migrations/*.sql` files in both `services/api` and `jobs/`.',
         correct: true,
         whyItWorks: 'One rule with a glob covers migration files in both packages and stays out of context for all other work.',
         supportingClue: 'Migration files exist in two separate packages and share one convention.',
       },
       {
         id: 'e',
-        text: 'One engineer\'s preference for verbose, step-by-step explanations.',
+        text: 'One engineer\'s preference for verbose, step-by-step explanations whenever Claude edits code.',
         correct: false,
         assumption: 'Assumes rules files can hold any instruction that should not always load.',
         refutingFact: 'Rules files are committed project configuration, and the team keeps personal preferences out of shared configuration.',
@@ -1216,7 +1216,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Start in plan mode: Claude reads the handler, job framework, and schema and compares both options before edits.',
+        text: 'Start in plan mode so Claude reads the handler, jobs, and schema and compares both designs.',
         correct: true,
         whyItWorks: 'Plan mode keeps exploration read-only and produces a comparison grounded in the actual code, so the team can make the open architectural decision before anything changes.',
         supportingClue: 'Two viable designs with different trade-offs, a shared schema, and "no approach has been chosen".',
@@ -1232,7 +1232,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Once an approach is chosen from the plan, switch to normal execution and implement it in reviewable steps with tests.',
+        text: 'After the team picks an approach, switch to normal mode and implement it in tested steps.',
         correct: true,
         whyItWorks: 'After the design decision is made, the remaining work is well specified, so direct execution in small, tested steps is efficient and reviewable.',
         supportingClue: 'The uncertainty is about which approach to take; once that is settled, the implementation is well defined.',

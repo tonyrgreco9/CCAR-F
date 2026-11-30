@@ -274,7 +274,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'After collecting results, have the coordinator check them against an explicit list of sub-questions derived from the original question and identify the unanswered ones.',
+        text: 'Have the coordinator check results against an explicit list of sub-questions and flag the unanswered ones.',
         correct: true,
         whyItWorks: 'An explicit coverage check gives the coordinator a concrete way to notice missing areas such as the 2024 rule changes before the writer starts.',
         supportingClue: 'The team wants gaps caught by the coordinator before the report is written.',
