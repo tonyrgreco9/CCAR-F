@@ -1580,4 +1580,284 @@ Which TWO files should hold these conventions? Select TWO.`,
     'Both conventions must reach every clone and the CI job, so they must live in committed project files.',
     'Instructions belong in memory files and permissions in settings files; team-wide versions of each are the committed project CLAUDE.md and .claude/settings.json. User-level and local files are personal and do not reach teammates or CI.',
     ['cc-memory', 'cc-settings']),
+
+  // ───────────────────────── ccdvf-2.4 Integration Resilience ─────────────────────────
+  q('res-retryable-error-classes', 'ccdvf-2.4',
+    `A developer is rewriting a shared retry wrapper used by every service that calls the Messages API. The old wrapper retried every non-200 response three times with backoff, which tripled the cost of malformed requests and delayed clear error messages to callers. The new wrapper should retry, with exponential backoff, only the error classes where waiting and resending the same request can reasonably succeed; all other classes must fail fast with the API's error message.
+
+Which TWO error classes should the wrapper retry? Select TWO.`,
+    [
+      no('a', '400 invalid_request_error, for example a malformed messages array or an unsupported parameter value.',
+        'Any API error might succeed on a second attempt.',
+        'An invalid request fails the same way every time it is resent unchanged.',
+        'Repeated identical failures, extra cost and a slower error for the caller.',
+        'The request were rebuilt or corrected between attempts based on the error message.'),
+      ok('b', '429 rate_limit_error, returned when the organisation exceeds its request or token rate limits.',
+        'Rate limits reset over time, so waiting, ideally as long as the retry-after header says, and resending can succeed.',
+        'The wrapper should retry only classes where waiting and resending the same request can succeed.'),
+      no('c', '401 authentication_error, returned when the API key is missing, revoked or invalid.',
+        'Authentication problems are often momentary.',
+        'A missing or revoked key stays invalid; resending the same request cannot fix it.',
+        'Delayed alerts about a broken credential and wasted retries.',
+        'The key were being rotated and a new key were loaded before each retry.'),
+      ok('d', '529 overloaded_error, returned when the API is temporarily overloaded.',
+        'Overload is a temporary, server-side condition; backing off and resending is the expected recovery.',
+        'The wrapper should retry classes where waiting and resending the same request can succeed.'),
+      no('e', '413 request_too_large, returned when the request body exceeds the maximum allowed size.',
+        'Size errors may pass on a less busy attempt.',
+        'The same oversized request is rejected identically every time.',
+        'Wasted retries before the caller learns it must shrink the request.',
+        'The wrapper split or trimmed the payload before each new attempt.'),
+    ],
+    'Only errors where resending the same request after a wait can succeed should be retried.',
+    'Retry logic should follow the API\'s error semantics. Rate limits (429) and overload (529) are temporary and worth backing off on; server errors such as 500 are often retryable too. Invalid requests, authentication failures and oversized requests fail identically on every resend and should fail fast.',
+    ['api-client-sdks']),
+
+  q('res-honor-retry-after', 'ccdvf-2.4',
+    `A document-processing service runs 40 worker threads that call the Messages API. During a daily spike, logs show:
+
+${F}text
+14:02:11.104 429 rate_limit_error  retry-after: 18
+14:02:11.205 429 rate_limit_error  retry-after: 18
+14:02:11.306 429 rate_limit_error  retry-after: 18
+... (≈380 more 429s in the next 15 seconds)
+${F}
+
+Each worker retries a 429 after a fixed 100 ms, with no limit on attempts. Throughput during the spike is near zero and the spike lasts about two minutes.
+
+Which correction addresses the defect? Select ONE.`,
+    [
+      ok('a', 'On 429, wait at least the retry-after duration, back off exponentially with jitter, and cap attempts and concurrency.',
+        'Honouring retry-after and spreading retries with jitter stops 40 workers from hammering the limit together, so capacity recovers and requests start succeeding.',
+        'Workers retry after a fixed 100 ms while the API says retry-after: 18, producing hundreds of 429s.'),
+      no('b', 'Treat 429 as fatal and fail the document immediately so that workers stop sending requests during the spike.',
+        'Failing fast is right for every error class.',
+        'A 429 is temporary; the API indicates when to retry.',
+        'Every document submitted during the spike fails and must be resubmitted by hand.',
+        'The 429s came from a hard spend limit that would not reset for the rest of the month.'),
+      no('c', 'Switch every worker to a different model whenever a 429 is received, so requests are spread across model limits.',
+        'A model switch is the standard response to rate limiting.',
+        'Workers ignore an explicit retry-after and retry every 100 ms; that retry storm is the defect.',
+        'Behaviour changes between documents, and the retry storm simply moves to the other model.',
+        'The fixed retries were already correct and only one model had exhausted its own limit.'),
+      no('d', 'Increase the worker count to 80 so that more requests are in flight when the rate limit resets.',
+        'More concurrency raises throughput.',
+        'The workers are already exceeding the rate limit; more of them add more 429s.',
+        'Even more rejected requests and a longer outage.',
+        'The service were well below its rate limit and bound by request latency.'),
+    ],
+    'Workers retry every 100 ms with no cap while the API returns retry-after: 18.',
+    'Rate-limit errors carry a retry-after header; clients should wait at least that long and use exponential backoff with jitter and attempt caps so concurrent workers do not retry in lockstep. Fixed-interval unlimited retries turn a short limit into a sustained outage.',
+    ['api-client-sdks']),
+
+  q('res-midstream-error-event', 'ccdvf-2.4',
+    `A streaming chat backend saves each completed answer to the conversation history. The handler checks the HTTP status, appends text from content_block_delta events, and saves the answer when the connection closes. Users sometimes see answers that stop mid-sentence, and those truncated answers are saved as complete. A captured stream for one of them ends:
+
+${F}text
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The second step is"}}
+
+event: error
+data: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}
+${F}
+
+What should the handler do? Select ONE.`,
+    [
+      no('a', 'Raise max_tokens so that long answers have room to finish before the stream ends.',
+        'The stream ended because it reached the output limit.',
+        'The stream ended with an error event of type overloaded_error, not a max_tokens stop.',
+        'Higher token allowance with the same mid-stream failures being saved as complete.',
+        'The stream had ended normally with stop_reason max_tokens in message_delta.'),
+      no('b', 'Only retry when the HTTP status is not 200, because errors after the stream has started cannot be recovered.',
+        'Errors are only signalled through the HTTP status.',
+        'The status was 200; the overload arrived as an error event inside the stream.',
+        'Truncated answers keep being saved as finished replies.',
+        'The API never sent errors after the response headers.'),
+      ok('c', 'Handle the stream\'s error event: discard or mark the partial answer, retry with backoff, and save only after message_stop.',
+        'Errors can arrive as events after a 200 response. Treating an error event as failure, and message_stop as the only successful end, prevents partial answers being saved as complete, while backoff suits a transient overload.',
+        'The stream returned 200 and then ended with an error event of type overloaded_error, but the handler saved on connection close.'),
+      no('d', 'Switch to non-streaming requests so that errors always arrive as an HTTP status code rather than as events.',
+        'Abandoning streaming is the simplest way to see errors.',
+        'Users rely on streamed output; the defect is in how the handler treats stream events.',
+        'Users lose incremental output and long requests become exposed to timeouts.',
+        'The product had no need for incremental display and responses were short.'),
+    ],
+    'The stream returned 200 and then ended with an overloaded_error event, which the handler ignored.',
+    'Streaming responses can fail after headers are sent, signalled by an error event. A correct handler treats an error event as failure, retries transient types such as overloaded_error with backoff, and commits an answer only after message_stop.',
+    ['api-streaming']),
+
+  q('res-input-json-delta', 'ccdvf-2.4',
+    `A developer streams responses that include tool calls. The handler parses each tool input fragment as it arrives:
+
+${F}python
+for event in stream:
+    if event.type == "content_block_delta" and event.delta.type == "input_json_delta":
+        args = json.loads(event.delta.partial_json)
+        dispatch_tool(current_tool_name, args)
+${F}
+
+Production logs show frequent json.JSONDecodeError: Expecting value and Unterminated string errors, and occasionally a tool runs twice with incomplete arguments. Non-streaming calls with the same prompts work.
+
+What is the correct fix? Select ONE.`,
+    [
+      no('a', 'Wrap json.loads() in try/except and skip any fragment that fails to parse, dispatching the ones that succeed.',
+        'Fragments that parse are complete tool inputs.',
+        'partial_json fragments are pieces of one JSON document; some happen to parse but are incomplete.',
+        'Tools still run with partial arguments, now silently.',
+        'Each event carried a complete, independent JSON object.'),
+      no('b', 'Set tool_choice to none while streaming so that responses never contain tool calls that need parsing.',
+        'Avoiding tool calls avoids the parsing issue.',
+        'The application needs the tool calls; the defect is in how fragments are assembled.',
+        'Tool-based features stop working.',
+        'Tool calls were not needed in the streamed responses.'),
+      no('c', 'Retry the request whenever a JSONDecodeError occurs, since the stream delivered malformed data.',
+        'The stream is corrupting the JSON.',
+        'Non-streaming calls work, and the errors come from parsing fragments, which are partial by design.',
+        'Repeated requests that fail the same way, with duplicate tool executions.',
+        'The decoded JSON were corrupted in transit.'),
+      ok('d', 'Concatenate partial_json fragments for the block, then parse once and dispatch the tool at its content_block_stop.',
+        'Tool input streams as fragments of a single JSON string; it is complete only when the block stops, so parsing and dispatching then gives correct arguments, once.',
+        'The handler parses and dispatches every input_json_delta fragment as it arrives.'),
+    ],
+    'The handler parses and dispatches each partial_json fragment instead of the completed block.',
+    'Streamed tool input arrives as input_json_delta fragments of one JSON string. Accumulate them per content block and parse at content_block_stop; dispatch once. Skipping or retrying fragments treats a design property as an error.',
+    ['api-streaming', 'api-implement-tool-use']),
+
+  q('res-long-request-timeout', 'ccdvf-2.4',
+    `A report generator makes a non-streaming Messages API call with max_tokens set to 64000 to produce long technical reports. Short reports work. For long ones, the logs show:
+
+${F}text
+POST /v1/messages  (stream=false, max_tokens=64000)
+... no response after 600.0s
+httpx.ReadTimeout  → retrying (attempt 2 of 3)
+... no response after 600.0s
+${F}
+
+The team's monthly bill also shows charges for these long requests even when the client gave up. Reports must be complete, and users can wait.
+
+Which change addresses the defect? Select ONE.`,
+    [
+      no('a', 'Raise the client timeout to 60 minutes and keep the non-streaming call so that the full report arrives in one response.',
+        'A longer timeout fully solves long requests.',
+        'Long-lived idle connections are fragile through proxies and load balancers, and non-streaming calls give no progress.',
+        'Requests still drop on intermediate network timeouts, with more abandoned charges.',
+        'The requests were only slightly above the timeout and the network path were known to hold long idle connections.'),
+      ok('b', 'Stream the long requests, e.g. via the SDK\'s streaming helper that collects the final message, so output flows as it is generated.',
+        'Streaming keeps the connection active with incremental events, avoiding idle timeouts on long generations, and the helper still returns one complete message.',
+        'Long non-streaming requests with max_tokens 64000 time out at 600 seconds while short ones work.'),
+      no('c', 'Retry more times with exponential backoff, since timeouts are transient and a later attempt will finish in time.',
+        'Timeouts are transient load issues.',
+        'Every long attempt runs into the same 600-second limit; the generation itself takes that long.',
+        'More abandoned, billed attempts and no reports.',
+        'Short requests were timing out intermittently during an API incident.'),
+      no('d', 'Lower max_tokens to 4096 so every request completes within the timeout, accepting shorter reports.',
+        'Shorter output is acceptable.',
+        'Reports must be complete.',
+        'Reports are cut off at 4,096 tokens.',
+        'A short summary were acceptable instead of the full report.'),
+    ],
+    'Long non-streaming generations hit the 600-second client timeout, while reports must be complete.',
+    'Very long generations should use streaming. Streaming keeps the connection active and avoids idle timeouts; SDK helpers can still assemble the final message. Retrying repeats the same timeout, and lowering max_tokens breaks the completeness requirement.',
+    ['api-streaming', 'api-client-sdks']),
+
+  q('res-files-unsupported-format', 'ccdvf-2.4',
+    `An ingestion pipeline uploads customer files through the Files API and then references each file_id in a document content block for summarisation. PDFs and plain-text files work. Uploads of .xlsx spreadsheets and .docx files succeed, but the summarisation requests that reference them fail with a 400 invalid_request_error about the file type not being supported for that block. Spreadsheets contain financial tables that the summary must total correctly.
+
+Which correction fits the API's behaviour? Select ONE.`,
+    [
+      no('a', 'Retry the failing summarisation requests with exponential backoff until the uploaded file finishes processing.',
+        'The file is still processing.',
+        'The 400 says the file type is unsupported for that block, which is permanent for that request.',
+        'Repeated identical 400s and delayed failures.',
+        'The error were a transient 5xx or overloaded_error.'),
+      no('b', 'Reference the .xlsx and .docx files in image content blocks instead, since those accept more formats.',
+        'Image blocks accept office documents.',
+        'Image blocks are for image formats; spreadsheets and Word files are not images.',
+        'The requests still fail, now with a different validation error.',
+        'The files were scanned images saved as PNG or JPEG.'),
+      ok('c', 'Convert .docx to text or PDF before sending, and route spreadsheets to the code execution tool so totals are computed in code.',
+        'Converted text and PDFs fit document blocks, and computing totals in code keeps them exact.',
+        'Document blocks accept PDF and text but reject .xlsx and .docx, and the totals must be correct.'),
+      no('d', 'Base64-encode the .xlsx and .docx files and send them inline in a document block rather than by file_id.',
+        'Inline delivery accepts more file types than file references.',
+        'The failure is the file type in a document block, which inline encoding does not change.',
+        'The same 400 error with larger request bodies.',
+        'The file_id itself were invalid or had expired.'),
+    ],
+    'Document blocks reject .xlsx and .docx files, and the spreadsheet totals must be exact.',
+    'Multi-format ingestion must match each format to a supported path: PDFs and plain text as document blocks, images as image blocks, and other formats converted first or handled by code execution. Retrying or re-encoding the same unsupported content fails the same way.',
+    ['api-client-sdks']),
+
+  q('res-files-image-block-type', 'ccdvf-2.4',
+    `An expense app uploads receipts through the Files API, then builds each request with:
+
+${F}python
+content = [
+    {"type": "document", "source": {"type": "file", "file_id": fid}},
+    {"type": "text", "text": "Extract merchant, date and total."},
+]
+${F}
+
+Receipts uploaded as PDF are processed correctly. Receipts photographed on phones and uploaded as JPEG or PNG fail with a 400 invalid_request_error. Uploads themselves succeed, and the file IDs are valid.
+
+What should the developer change? Select ONE.`,
+    [
+      no('a', 'Convert every JPEG and PNG receipt to plain text with local OCR before upload, and send only the OCR text.',
+        'Images must be turned into text before the model can read them.',
+        'The model accepts images directly; the request only uses the wrong block type.',
+        'Extra pipeline complexity and OCR errors on photographed receipts.',
+        'The model in use had no vision support.'),
+      no('b', 'Retry the failed requests, since a 400 on a valid file ID usually means the file is still being processed.',
+        'The 400 is a processing delay.',
+        'The failure correlates exactly with image file types, not with timing.',
+        'Repeated identical failures on every photographed receipt.',
+        'Failures were intermittent across all file types shortly after upload.'),
+      no('c', 'Upload image receipts with a PDF MIME type so that they are accepted in document blocks.',
+        'Relabelling the type makes the content acceptable.',
+        'The content is still an image, so the mismatch is only hidden.',
+        'Requests fail differently or the content is misread.',
+        'The files were genuinely PDFs mislabelled at upload.'),
+      ok('d', 'Choose the block by file type: image blocks with a file source for JPEG and PNG, document blocks for PDFs.',
+        'Images uploaded through the Files API are referenced in image content blocks, so routing by type lets the same pipeline handle both formats.',
+        'PDFs work in document blocks, while JPEG and PNG fail with the same document block and valid file IDs.'),
+    ],
+    'PDFs work and images fail, all referenced through a document block.',
+    'Files API references must use the content block that matches the file: image blocks for images, document blocks for PDFs and text. When failures track file type exactly, fix the routing rather than retrying or relabelling.',
+    ['api-client-sdks']),
+
+  q('res-prompt-too-long', 'ccdvf-2.4',
+    `A legal-research service sends the full text of every document in a case file in one request. Most requests succeed, but large cases fail with:
+
+${F}json
+{"type": "error",
+ "error": {"type": "invalid_request_error",
+           "message": "prompt is too long: 241873 tokens > 200000 maximum"}}
+${F}
+
+The retry wrapper resends the request three times, then falls back to another model that has the same context window, where it fails again. Users wait about a minute before seeing an error.
+
+Which correction addresses the defect? Select ONE.`,
+    [
+      no('a', 'Increase the number of retries and add jitter so that the request has more chances to get through on a quieter attempt.',
+        'The error is load-related.',
+        'The message says the prompt exceeds the maximum context; it fails identically every time.',
+        'Longer waits, more failed calls and the same error.',
+        'The error were overloaded_error or rate_limit_error.'),
+      ok('b', 'Fail fast on this 400 without retry or fallback, and keep inputs under the limit by counting tokens and trimming or chunking.',
+        'Invalid requests are deterministic, so failing fast gives users a quick answer, and bounding the input stops the error recurring.',
+        'The error is invalid_request_error stating the prompt exceeds the 200,000-token maximum.'),
+      no('c', 'Keep the fallback but route large requests to a smaller, faster model so that they fail more quickly.',
+        'A faster model accepts a larger prompt.',
+        'The prompt exceeds the context window; a model with the same or smaller window rejects it too.',
+        'Same failure, slightly sooner, and lower quality on successful calls.',
+        'The fallback model had a larger context window than the input.'),
+      no('d', 'Compress the documents by removing whitespace and punctuation before sending, then keep the retries as they are.',
+        'Stripping formatting saves enough tokens for every case.',
+        'Large cases exceed the limit by over 40,000 tokens, and the retry logic still resends deterministic errors.',
+        'Garbled legal text and continued failures on the largest cases.',
+        'Inputs were only slightly over the limit and mostly whitespace.'),
+    ],
+    'The error is an invalid_request_error saying the prompt exceeds the context window, retried and sent to a same-size model.',
+    'A prompt that exceeds the context window is an invalid request: retries and same-window fallbacks cannot help. Classify it as fail-fast, then prevent it by counting tokens and trimming, chunking or retrieving only relevant passages before sending.',
+    ['api-context-windows', 'api-token-counting']),
 ];
