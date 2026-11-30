@@ -1092,7 +1092,7 @@ Which revision should the architect make?
 
 Select ONE.`,
     options: [
-      { id: 'a', correct: true, text: 'Report the 88% dispute recall and 48-hour breach risk, add a dispute check on "General", and set a review trigger.',
+      { id: 'a', correct: true, text: 'Report 88% dispute recall and the 48-hour breach risk, add a check on "General", and set a review trigger.',
         whyItWorks: 'It replaces a certainty claim with the measured figure for the constrained class, states the residual risk, and records the mitigation and when to revisit it.',
         supportingClue: 'The ADR claims the model "will correctly route billing disputes" while evaluation shows 88% recall with misses landing in "General".' },
       { id: 'b', correct: false, text: 'Keep the 96% headline figure and add that billing disputes are a small share of volume, so their effect is minor.',
@@ -1204,7 +1204,7 @@ Select ONE.`,
         refutingFact: 'The blocking event is a model retirement "in five months" that the package never mentions.',
         consequence: 'The team understands old prompts but is surprised when the pinned model is retired.',
         wouldBeRightIf: 'The receiving team\'s first task were to rework the prompts for a new use case.' },
-      { id: 'b', correct: true, text: 'The pinned model ID, its retirement date, and a runbook for migrating using the existing eval suite.',
+      { id: 'b', correct: true, text: 'The pinned model ID, its retirement date, and a migration runbook built on the eval suite.',
         whyItWorks: 'It makes a time-bound dependency visible and gives an inexperienced team a repeatable procedure that reuses the evaluation suite they already have.',
         supportingClue: 'The model "will be retired in five months", "nothing in the package mentions model versions", and the team "has never changed a model".' },
       { id: 'c', correct: false, text: 'Instructions to switch the configuration to a model alias that always points to the latest version.',
@@ -1289,6 +1289,338 @@ Select ONE.`,
     decidingClue: 'Account, spend and rate-limit settings belong to a contractor leaving in two weeks and are sized for pilot volume.',
     explanation: 'A handoff must transfer ownership of every dependency the system needs to run, not just its code and runbooks. Account administration and production-sized quotas under the receiving organisation\'s control close the gap; alerts and retries leave the team unable to act.',
     sources: ['guide-ccarp', 'app-authored'],
+  }),
+  q({
+    familyId: 'ccarp-handoff-runbook-killswitch-degraded',
+    objective: 'ccarp-6.3',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A logistics company's shipment-exception agent is entering operation. It reads carrier events, re-books shipments, and emails customers. The handoff package to the 24/7 operations centre contains:
+
+- Architecture diagram and data-flow description
+- Prompt and tool definitions in version control
+- Evaluation suite with release thresholds
+- Dashboards for latency, cost, and re-booking volume
+- Escalation contacts for the engineering team (business hours)
+
+On review, the operations lead asks what the overnight shift should do if the agent starts re-booking shipments wrongly, or if the model API becomes unavailable.
+
+Which TWO runbook elements close the gaps that would block the operations centre?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: false, text: 'A history of the architecture decisions made during the build, with the alternatives the team rejected and why.',
+        assumption: 'Decision history is what an operations shift needs during an incident.',
+        refutingFact: 'The overnight shift\'s questions are about stopping wrong re-bookings and handling an API outage, which decision history does not answer.',
+        consequence: 'Operators understand the design rationale but still cannot act during an incident.',
+        wouldBeRightIf: 'The receiving team were an engineering team about to extend the architecture.' },
+      { id: 'b', correct: true, text: 'A procedure and switch to disable the re-booking and email tools immediately while leaving event intake running.',
+        whyItWorks: 'Operators can stop harmful side effects at once without engineering, preserving incoming events for later processing.',
+        supportingClue: 'The operations lead asks what to do "if the agent starts re-booking shipments wrongly", and engineering is only available in business hours.' },
+      { id: 'c', correct: false, text: 'A detailed guide to the prompt structure so operators can adjust instructions when the agent misbehaves overnight.',
+        assumption: 'Operators should fix agent behaviour by editing prompts during an incident.',
+        refutingFact: 'Prompt changes require the evaluation suite and release thresholds in the package, which an overnight operations shift is not set up to run.',
+        consequence: 'Untested prompt edits reach production in the middle of an incident.',
+        wouldBeRightIf: 'The receiving team were the engineers who own prompt releases.' },
+      { id: 'd', correct: true, text: 'A degraded-mode procedure for model API outages that queues exceptions and routes urgent ones to human coordinators.',
+        whyItWorks: 'The shift knows how the business keeps operating during an outage, with a defined queue and manual path for urgent exceptions.',
+        supportingClue: 'The lead asks what to do "if the model API becomes unavailable", and the package has no fallback procedure.' },
+      { id: 'e', correct: false, text: 'An extra dashboard panel showing the model\'s average output length and token mix by request type.',
+        assumption: 'More telemetry is the missing piece for overnight operations.',
+        refutingFact: 'Dashboards already exist; the gap is what operators should do, not what they can see.',
+        consequence: 'Operators can observe the incident in more detail with no new way to respond.',
+        wouldBeRightIf: 'The question were about diagnosing cost growth rather than responding to incidents.' },
+    ],
+    decidingClue: 'The overnight shift has no procedure to stop harmful actions or to operate during a model outage.',
+    explanation: 'A handoff is complete when the receiving team can act on the incidents it will face. For an agent with side-effecting tools, operators need a fast way to disable those actions and a degraded mode for upstream outages. Decision history, prompt guides and extra telemetry help other audiences.',
+    sources: ['guide-ccarp', 'app-authored'],
+  }),
+
+  // ---------------------------------------------------------------- 7.1 Packaging and distributing Claude Code workflows
+  q({
+    familyId: 'ccarp-package-plugin-internal-marketplace',
+    objective: 'ccarp-7.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `The payments team has a proven Claude Code workflow: a \`release-notes\` skill, a \`/cut-release\` command, a code-review subagent, a PreToolUse hook that blocks edits to \`migrations/\`, and an MCP server configuration for the internal issue tracker. Forty other teams want it, across about 300 repositories. The platform group wants teams to receive fixes centrally, to see what they are installing, and to avoid copy-paste drift. Teams should still be able to add their own skills.
+
+How should the platform group distribute the workflow?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Publish a template repository with the files in `.claude/`, and ask teams to copy them into each of their repositories.',
+        assumption: 'Copying files into each repository is the simplest reliable distribution method.',
+        refutingFact: 'The platform group wants teams "to receive fixes centrally" and "to avoid copy-paste drift" across 300 repositories.',
+        consequence: 'Every fix needs 300 manual updates, and copies diverge within weeks.',
+        wouldBeRightIf: 'Only one or two repositories needed the workflow and it would rarely change.' },
+      { id: 'b', correct: true, text: 'Bundle the pieces as a plugin in an internal marketplace and register it for all teams through shared settings.',
+        whyItWorks: 'One versioned package carries skills, commands, subagents, hooks and MCP configuration; teams see and install it from a known source, receive updates centrally, and keep adding their own skills.',
+        supportingClue: 'The workflow spans skills, a command, a subagent, a hook and MCP configuration, and fixes must flow centrally to forty teams.' },
+      { id: 'c', correct: false, text: 'Put the workflow\'s instructions in each developer\'s user-level CLAUDE.md so it applies in every repository they open.',
+        assumption: 'Memory instructions can carry a workflow made of hooks, commands and MCP servers.',
+        refutingFact: 'A hook, a subagent and an MCP configuration cannot be delivered as CLAUDE.md text, and user files are not centrally updated.',
+        consequence: 'The migration-blocking hook and tracker integration are lost, and the instructions drift per developer.',
+        wouldBeRightIf: 'The workflow consisted only of conventions that could be written as guidance.' },
+      { id: 'd', correct: false, text: 'Enforce the whole workflow through managed settings so every developer receives every component and cannot change it.',
+        assumption: 'Central enforcement of every component is the safest way to share a workflow.',
+        refutingFact: 'Teams "should still be able to add their own skills", and most components are conveniences rather than controls.',
+        consequence: 'Teams lose flexibility for components that do not need enforcement, slowing adoption.',
+        wouldBeRightIf: 'Every component were a security control that must apply unconditionally.' },
+    ],
+    decidingClue: 'A multi-component workflow must reach forty teams with central updates and no drift.',
+    explanation: 'Plugins bundle skills, commands, subagents, hooks and MCP configuration into one versioned unit that a marketplace distributes. That meets the central-update and visibility needs while leaving teams free to add their own skills; managed settings are reserved for controls that must not be overridden.',
+    sources: ['guide-ccarp', 'cc-plugins', 'cc-settings'],
+  }),
+  q({
+    familyId: 'ccarp-package-central-vs-team-controls',
+    objective: 'ccarp-7.1',
+    type: 'multi',
+    selectCount: 2,
+    stem: `An enterprise is rolling out a Claude Code plugin across engineering. Some teams will also run it unattended in scheduled jobs. Security's requirements: credential files must never be read by Claude Code, and nobody may run sessions that skip permission checks. Engineering leadership wants teams to own their coding conventions, build commands and review checklists. The platform group must decide which items go into managed settings, which developers and project files cannot override, and which stay with teams.
+
+Which TWO items belong in managed settings?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: true, text: 'Deny rules that block reading credential files and secrets directories in every repository and session.',
+        whyItWorks: 'Managed settings take precedence over user and project settings, so the security requirement holds in every session, including unattended ones.',
+        supportingClue: 'Security requires that credential files "must never be read by Claude Code".' },
+      { id: 'b', correct: false, text: 'The team\'s coding-convention skill, so every repository follows one standard style for generated code.',
+        assumption: 'Consistency across teams requires central enforcement of conventions.',
+        refutingFact: 'Leadership wants "teams to own their coding conventions".',
+        consequence: 'Teams lose ownership of conventions and the managed configuration accumulates non-security content.',
+        wouldBeRightIf: 'A regulatory coding standard applied uniformly to every repository.' },
+      { id: 'c', correct: true, text: 'A setting that disables the bypass-permissions mode so no session can skip permission checks.',
+        whyItWorks: 'A centrally enforced restriction stops any developer or job configuration from opting out of permission checks.',
+        supportingClue: 'Security requires that "nobody may run sessions that skip permission checks".' },
+      { id: 'd', correct: false, text: 'The `/build` and `/test` commands, so every team runs builds the same way with the same flags.',
+        assumption: 'Build commands are controls that must be standardised centrally.',
+        refutingFact: 'Build commands are listed among the items leadership wants teams to own.',
+        consequence: 'Teams with different toolchains cannot adapt commands to their own builds.',
+        wouldBeRightIf: 'A shared build system were mandated for all repositories.' },
+      { id: 'e', correct: false, text: 'Each team\'s review checklist, so security can audit what reviewers look for in AI-generated changes.',
+        assumption: 'Review checklists are a security control best owned centrally.',
+        refutingFact: 'Review checklists are among the items leadership wants teams to own.',
+        consequence: 'Central control of checklists slows teams and adds no enforced security property.',
+        wouldBeRightIf: 'An audit finding required a uniform, centrally maintained review checklist.' },
+    ],
+    decidingClue: 'Only the credential and permission-bypass requirements must hold unconditionally; everything else is team-owned.',
+    explanation: 'Use managed settings for controls that must hold in every session, including unattended ones, and that teams must not be able to override. Deny rules for credential files and disabling permission bypass fit that description; conventions, build commands and checklists are team-owned content delivered through plugins or project files.',
+    sources: ['guide-ccarp', 'cc-settings', 'cc-iam'],
+  }),
+  q({
+    familyId: 'ccarp-package-plugin-release-pinning',
+    objective: 'ccarp-7.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A platform group distributes an internal Claude Code plugin through a marketplace backed by a Git repository. Teams install it from the marketplace's main branch, and nightly unattended jobs in 60 repositories pick up whatever is current. Last Tuesday, a well-intended commit refactored the plugin's hook script and accidentally broke the check that stops the agent from editing generated code. Nightly jobs then rewrote generated files across 23 repositories before anyone noticed. The platform group wants teams to keep receiving improvements centrally.
+
+Which change addresses the failure?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Stop distributing the plugin and ask each team to vendor the plugin files into its repositories at a known commit.',
+        assumption: 'Vendoring copies is the only way to get stable versions.',
+        refutingFact: 'The platform group "wants teams to keep receiving improvements centrally"; vendoring gives that up.',
+        consequence: 'Stability improves, but fixes now require 60 separate updates and versions drift.',
+        wouldBeRightIf: 'The plugin were stable and rarely changed, so central updates had little value.' },
+      { id: 'b', correct: false, text: 'Add a CLAUDE.md instruction in each repository telling Claude not to edit generated files under any circumstances.',
+        assumption: 'A memory instruction can stand in for a broken deterministic check during unattended runs.',
+        refutingFact: 'The failure was a broken hook reaching every job through an unreviewed release; instructions do not address the release process.',
+        consequence: 'The next broken release can disable a different control with nothing to catch it.',
+        wouldBeRightIf: 'The hook had never existed and the goal were only to reduce accidental edits interactively.' },
+      { id: 'c', correct: true, text: 'Publish reviewed, versioned plugin releases and pin unattended jobs to a version promoted after a canary.',
+        whyItWorks: 'Changes still flow centrally, but a broken hook is caught in review or canary before unattended jobs adopt it, and jobs can roll back to the prior version.',
+        supportingClue: 'Teams install "from the marketplace\'s main branch" and nightly jobs "pick up whatever is current", so one commit reached 60 repositories untested.' },
+      { id: 'd', correct: false, text: 'Require a human to approve every file edit in the nightly jobs so no generated file can be changed without review.',
+        assumption: 'Adding human approval to unattended runs fixes an unreviewed release problem.',
+        refutingFact: 'The jobs are unattended by design; per-edit approval would stall them, and the root cause was an untested plugin update.',
+        consequence: 'Nightly jobs stop delivering value while the release process stays unchanged.',
+        wouldBeRightIf: 'The jobs edited high-risk files where every change already required approval.' },
+    ],
+    decidingClue: 'Unattended jobs track the main branch, so an untested hook change reached every repository at once.',
+    explanation: 'Central distribution needs a release discipline when unattended jobs depend on it. Versioned, reviewed releases and pinning jobs to promoted versions keep central improvements while stopping a broken control from propagating instantly. Vendoring, memory instructions and per-edit approvals trade away the benefits or miss the cause.',
+    sources: ['guide-ccarp', 'cc-plugins', 'cc-hooks'],
+  }),
+  q({
+    familyId: 'ccarp-package-managed-audit-hook',
+    objective: 'ccarp-7.1',
+    type: 'single',
+    selectCount: 1,
+    stem: `A regulated insurer's security team requires that every tool call made by Claude Code anywhere in the company, interactive or unattended, is logged to the SIEM. A platform engineer has written a hook that sends each tool call's name, parameters and session metadata to the SIEM collector. Teams must remain free to install approved plugins and write their own project skills and commands. Some repository maintainers have previously removed project-level settings they found inconvenient.
+
+Where should the logging hook be configured?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: true, text: 'In managed settings on every machine and job runner, where user and project settings cannot remove it.',
+        whyItWorks: 'Managed settings sit above user and project configuration, so the hook applies in every session and cannot be removed by maintainers, while teams keep their own plugins and skills.',
+        supportingClue: 'Logging must cover "every tool call... anywhere", and maintainers "have previously removed project-level settings".' },
+      { id: 'b', correct: false, text: 'In a shared plugin that the platform group asks every team to install and keep enabled.',
+        assumption: 'A widely distributed plugin is equivalent to an enforced control.',
+        refutingFact: 'Plugins are installed and enabled by teams, so coverage depends on every team keeping it on.',
+        consequence: 'Any team that skips or disables the plugin silently drops out of the audit trail.',
+        wouldBeRightIf: 'The requirement were a recommended practice rather than a mandatory audit control.' },
+      { id: 'c', correct: false, text: 'In each repository\'s committed project settings, added by the platform group through an automated pull request.',
+        assumption: 'Committing the hook to every repository ensures it always runs.',
+        refutingFact: 'Maintainers "have previously removed project-level settings they found inconvenient", and new repositories start without it.',
+        consequence: 'Coverage erodes as hooks are removed or never added, leaving gaps auditors will find.',
+        wouldBeRightIf: 'Repository settings were locked and new repositories were created from an enforced template.' },
+      { id: 'd', correct: false, text: 'In every developer\'s user settings, distributed by the onboarding script for new laptops.',
+        assumption: 'User-level settings on every laptop give complete coverage.',
+        refutingFact: 'Unattended job runners are not developer laptops, and users can edit their own settings.',
+        consequence: 'Unattended runs go unlogged and individual users can remove the hook.',
+        wouldBeRightIf: 'Only interactive use on managed laptops were in scope and users could not edit settings.' },
+    ],
+    decidingClue: 'The hook must cover every session, including unattended ones, and maintainers have removed project settings before.',
+    explanation: 'Controls that must hold regardless of team or user choices belong in managed settings, which take precedence over user and project configuration. Plugins, project files and user settings are right for conveniences teams choose, not for a mandatory audit trail.',
+    sources: ['guide-ccarp', 'cc-settings', 'cc-hooks'],
+  }),
+
+  // ---------------------------------------------------------------- 7.2 Agent SDK and Claude Code configuration
+  q({
+    familyId: 'ccarp-config-ci-lint-fix-headless',
+    objective: 'ccarp-7.2',
+    type: 'multi',
+    selectCount: 2,
+    stem: `A team wants a CI job that runs Claude Code headlessly with \`claude -p\` on each pull request to fix lint errors and push a commit to the PR branch. Guardrails from security:
+
+- No human is present while the job runs.
+- Claude may edit files and run only \`npm run lint\` and \`npm run lint:fix\`.
+- Any other shell command or tool must be refused, not left waiting.
+- The runner container has network access and a token that can push to the repository.
+
+Which TWO configuration choices meet these guardrails?
+
+Select TWO.`,
+    options: [
+      { id: 'a', correct: false, text: 'Run with the bypassPermissions mode because the CI container is ephemeral and discarded after the job.',
+        assumption: 'An ephemeral container makes skipping all permission checks safe.',
+        refutingFact: 'The container "has network access and a token that can push", and only two commands are permitted.',
+        consequence: 'Any command the model chooses runs, including ones that could misuse the push token or network.',
+        wouldBeRightIf: 'The container had no network access and no credentials, so nothing could leave it.' },
+      { id: 'b', correct: true, text: 'Pass an allowed-tools list with file read and edit tools plus Bash limited to the two lint commands.',
+        whyItWorks: 'Only the permitted actions are pre-approved, matching security\'s list exactly.',
+        supportingClue: 'Claude "may edit files and run only `npm run lint` and `npm run lint:fix`".' },
+      { id: 'c', correct: false, text: 'Run in plan mode so Claude analyses the lint errors without being able to run anything unsafe.',
+        assumption: 'Plan mode is a safe default for automated jobs.',
+        refutingFact: 'The job must "fix lint errors and push a commit", which requires editing files that plan mode does not allow.',
+        consequence: 'The job produces a plan but never fixes anything.',
+        wouldBeRightIf: 'The job only had to post a review comment describing the fixes.' },
+      { id: 'd', correct: true, text: 'Use the dontAsk permission mode so any tool not pre-approved is denied rather than waiting for a prompt.',
+        whyItWorks: 'Unlisted tools are refused immediately, which suits a run with nobody present to answer prompts.',
+        supportingClue: 'Security requires other commands to be "refused, not left waiting" and "no human is present".' },
+      { id: 'e', correct: false, text: 'Use the acceptEdits mode so file edits are applied automatically and the job can finish without prompts.',
+        assumption: 'Auto-accepting edits covers everything the job needs.',
+        refutingFact: 'acceptEdits governs file edits only; it does not restrict shell commands to the two lint scripts.',
+        consequence: 'Shell permissions stay undefined for an unattended run, so commands are neither cleanly allowed nor cleanly refused.',
+        wouldBeRightIf: 'A developer were present to answer prompts for shell commands during an interactive session.' },
+    ],
+    decidingClue: 'Only specific tools are allowed and everything else must be refused, with nobody present.',
+    explanation: 'For headless runs, pre-approve exactly the permitted tools and choose a mode that denies everything else instead of prompting. An allowed-tools list scoped to the lint commands plus dontAsk mode does both; bypassPermissions removes the guardrails and plan mode cannot edit.',
+    sources: ['guide-ccarp', 'cc-headless', 'cc-iam'],
+  }),
+  q({
+    familyId: 'ccarp-config-auto-mode-vs-bypass',
+    objective: 'ccarp-7.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `A platform team found that 30% of developers on a large refactoring programme now launch Claude Code with bypassPermissions on their laptops, complaining that the default mode prompts dozens of times per hour for routine shell commands. The laptops have access to production credentials through developers' cloud CLIs. Security wants risky actions such as destructive commands or credential access still blocked, without asking developers to approve every routine command.
+
+Which configuration should the architect recommend?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Standardise on acceptEdits mode so file edits stop prompting and developers approve only shell commands.',
+        assumption: 'Edit prompts are the main source of friction.',
+        refutingFact: 'Developers complain about prompts "for routine shell commands", which acceptEdits still asks about.',
+        consequence: 'Prompt fatigue continues and developers keep reaching for bypassPermissions.',
+        wouldBeRightIf: 'Most prompts were for file edits rather than shell commands.' },
+      { id: 'b', correct: false, text: 'Allow bypassPermissions but add a CLAUDE.md rule telling Claude never to use production credentials.',
+        assumption: 'A memory instruction is enough protection when checks are bypassed.',
+        refutingFact: 'Laptops "have access to production credentials", and security requires risky actions to be blocked, not discouraged.',
+        consequence: 'A single misjudged command can touch production with no check in the way.',
+        wouldBeRightIf: 'Sessions ran in isolated containers with no credentials or network access.' },
+      { id: 'c', correct: false, text: 'Use dontAsk mode with a broad allowlist of common commands so nothing outside the list can run.',
+        assumption: 'A static allowlist can cover a large refactor\'s routine commands without friction.',
+        refutingFact: 'Interactive refactoring uses many varied commands; anything not listed is refused, blocking legitimate work.',
+        consequence: 'Developers hit denials constantly and pressure grows to widen the list or return to bypass.',
+        wouldBeRightIf: 'The work were a narrow, repeatable task with a known small set of commands.' },
+      { id: 'd', correct: true, text: 'Move developers to auto mode, which screens each action, and disable bypassPermissions centrally.',
+        whyItWorks: 'Routine actions proceed without prompts while risky ones are screened and blocked, and the managed setting stops the unsafe workaround from returning.',
+        supportingClue: 'Security wants risky actions blocked "without asking developers to approve every routine command", and 30% already use bypass.' },
+    ],
+    decidingClue: 'Developers bypass checks because of prompt fatigue on laptops that hold production credentials.',
+    explanation: 'The goal is fewer prompts without losing protection against risky actions. Auto mode screens each action rather than prompting for every one, and disabling bypassPermissions centrally removes the unsafe escape hatch. acceptEdits and dontAsk either keep the friction or block legitimate work.',
+    sources: ['guide-ccarp', 'cc-iam', 'cc-settings'],
+  }),
+  q({
+    familyId: 'ccarp-config-sdk-readonly-subagent',
+    objective: 'ccarp-7.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `A team builds an Agent SDK service that implements small feature requests. The coordinator delegates to a \`security-reviewer\` subagent before committing. The subagent's prompt says: "You are a reviewer. Do not modify files." In two recent runs the reviewer "fixed" issues itself by editing files, and those edits bypassed the coordinator's test step. The team's guardrail: reviewers must be unable to change code; only the coordinator edits, after tests. The reviewer needs to read files and search the codebase.
+
+How should the subagent be configured?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Strengthen the reviewer\'s prompt with capitalised rules and examples of reporting rather than fixing issues.',
+        assumption: 'Firmer instructions will reliably prevent the reviewer from editing.',
+        refutingFact: 'The prompt already says "Do not modify files" and the reviewer edited anyway; the guardrail requires reviewers be "unable" to change code.',
+        consequence: 'Edits become rarer but still possible, and each one skips the test step.',
+        wouldBeRightIf: 'The subagent had no edit tools and the problem were noisy, overlong review output.' },
+      { id: 'b', correct: true, text: 'Give the subagent a tools list of read and search tools only, leaving edit tools to the coordinator.',
+        whyItWorks: 'The reviewer cannot call tools it was never given, so the guardrail holds deterministically while it can still read and search code.',
+        supportingClue: 'Reviewers "must be unable to change code" and only need "to read files and search the codebase".' },
+      { id: 'c', correct: false, text: 'Run the coordinator in plan mode during review so that no file changes can happen until review completes.',
+        assumption: 'A session-wide plan mode is the right lever for one subagent\'s permissions.',
+        refutingFact: 'The coordinator must still edit after tests; the constraint concerns what the reviewer can do.',
+        consequence: 'The whole workflow is reconfigured around one subagent, and the reviewer\'s tool access is not actually defined.',
+        wouldBeRightIf: 'The goal were a read-only exploration session with no edits by anyone.' },
+      { id: 'd', correct: false, text: 'Add a PostToolUse hook that reverts any file the reviewer edits and logs a warning for the team.',
+        assumption: 'Reverting edits after they happen is equivalent to preventing them.',
+        refutingFact: 'The guardrail is that reviewers be unable to change code; a post-hoc revert still lets edits happen and race other steps.',
+        consequence: 'Edits occur and are rolled back, adding complexity and leaving windows where unreviewed changes exist.',
+        wouldBeRightIf: 'Edits were needed occasionally and the team wanted visibility rather than prevention.' },
+    ],
+    decidingClue: 'The prompt already forbids edits and the reviewer still edited; the guardrail requires it be unable to.',
+    explanation: 'Scope each subagent\'s tools to its role. Giving the reviewer only read and search tools makes the guardrail deterministic, whereas prompts are probabilistic, plan mode affects the wrong scope, and post-hoc reverts allow the edits they are meant to prevent.',
+    sources: ['guide-ccarp', 'sdk-subagents', 'sdk-permissions'],
+  }),
+  q({
+    familyId: 'ccarp-config-pretooluse-prod-context',
+    objective: 'ccarp-7.2',
+    type: 'single',
+    selectCount: 1,
+    stem: `An infrastructure team uses Claude Code to work on Kubernetes manifests and run \`kubectl\` against development and staging clusters many times a day. Developers' kubeconfig files also contain a production context. Policy: Claude must never run a command against production, even if a developer switches context mid-session or a command passes \`--context prod-eu\` explicitly. A CLAUDE.md rule already says not to touch production; last month a session ran \`kubectl delete\` against production after the developer switched context.
+
+Which configuration enforces the policy without blocking development and staging work?
+
+Select ONE.`,
+    options: [
+      { id: 'a', correct: false, text: 'Add a deny rule for all `kubectl` commands, so Claude cannot run cluster commands at all.',
+        assumption: 'Blocking the whole command family is the only reliable enforcement.',
+        refutingFact: 'The team runs kubectl "against development and staging clusters many times a day", which this blocks.',
+        consequence: 'Production is protected but the team\'s daily workflow breaks.',
+        wouldBeRightIf: 'The team only edited manifests and never needed Claude to run cluster commands.' },
+      { id: 'b', correct: false, text: 'Expand the CLAUDE.md rule with examples of production context names and require Claude to confirm the context first.',
+        assumption: 'More detailed instructions will make the rule hold every time.',
+        refutingFact: 'A CLAUDE.md rule already existed and was not followed after a context switch; the policy says "never".',
+        consequence: 'The rule fails less often but a single lapse still runs a production command.',
+        wouldBeRightIf: 'The goal were better habits in low-risk environments without a strict policy.' },
+      { id: 'c', correct: true, text: 'Add a PreToolUse hook on Bash that resolves the effective kubectl context and denies production calls.',
+        whyItWorks: 'The check runs deterministically before each command and inspects the actual target, so explicit flags and mid-session switches are both caught while dev and staging commands run.',
+        supportingClue: 'The policy must hold "even if a developer switches context mid-session or a command passes --context prod-eu".' },
+      { id: 'd', correct: false, text: 'Add a PostToolUse hook that alerts the on-call channel whenever a kubectl command ran against production.',
+        assumption: 'Fast detection is an adequate substitute for prevention.',
+        refutingFact: 'The policy is that Claude "must never run a command against production"; an alert fires after the command ran.',
+        consequence: 'The team learns quickly about the next production deletion, which still happens.',
+        wouldBeRightIf: 'The policy allowed production reads and only required visibility.' },
+    ],
+    decidingClue: 'The policy must hold through context switches and explicit flags, and the instruction-based rule already failed.',
+    explanation: 'When a rule must hold every time, use a deterministic pre-execution check. A PreToolUse hook that resolves the real target context blocks production while leaving dev and staging work untouched; broad deny rules over-block, and instructions or post-hoc alerts do not prevent the action.',
+    sources: ['guide-ccarp', 'cc-hooks'],
   }),
   // @@append@@
 ];
