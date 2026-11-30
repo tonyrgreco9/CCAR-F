@@ -2286,11 +2286,11 @@ errored       4,800   request too large for the model's context window
 expired       1,300   ordinary-size requests; batch ran during a heavy-usage period
 \`\`\`
 
-Summaries are needed within 3 days, and finance is watching the cost of this backfill. What should the team do? Select ONE.`,
+Summaries are needed within 3 days, and finance is closely watching the cost of this backfill job. What should the team do? Select ONE.`,
     options: [
       {
         id: 'a',
-        text: 'Resubmit the entire batch so the full set of summaries comes from one consistent run.',
+        text: 'Resubmit the entire batch so the full set of summaries comes from one consistent, comparable run.',
         correct: false,
         assumption: 'The learner assumes consistency requires a full rerun.',
         refutingFact: '113,900 requests already succeeded, and finance is watching backfill cost.',
@@ -2317,7 +2317,7 @@ Summaries are needed within 3 days, and finance is watching the cost of this bac
       },
       {
         id: 'd',
-        text: 'Chunk or condense the 4,800 oversized contracts and resubmit them with the 1,300 expired requests.',
+        text: 'Chunk or condense the 4,800 oversized contracts, then resubmit them with the 1,300 expired ones.',
         correct: true,
         whyItWorks: 'Each failure class needs its own handling: oversized inputs must be reshaped before resubmission, while expired requests are transient and can go back unchanged. Matching by custom ID keeps the 113,900 successes and the cost down.',
         supportingClue: 'Errors are context-window overflows, while expirations were ordinary requests caught by heavy usage.',
@@ -2360,7 +2360,7 @@ Summaries are needed within 3 days, and finance is watching the cost of this bac
       },
       {
         id: 'c',
-        text: 'Use OAuth authorization so each client holds a user-scoped token, and enforce CRM permissions server-side.',
+        text: 'Use OAuth so each client holds a user-scoped token, and enforce CRM permissions on the server.',
         correct: true,
         whyItWorks: 'With OAuth, each client obtains a token tied to the signed-in employee, which can be revoked individually, and the server applies that user\'s CRM permissions to every query, so territory limits hold whatever the agent asks for.',
         supportingClue: 'Agents act for individual employees, yet all calls share one token and a service account that can read everything.',
@@ -2392,7 +2392,7 @@ Summaries are needed within 3 days, and finance is watching the cost of this bac
     options: [
       {
         id: 'a',
-        text: 'Add severity alongside priority, map between them server-side, announce a deprecation window, then remove priority.',
+        text: 'Add severity next to priority, map them server-side, announce a deprecation window, then drop priority.',
         correct: true,
         whyItWorks: 'An additive change keeps every existing agent working while consumers migrate on their own schedules. Server-side mapping keeps data consistent, and parameter logs show when no client still sends priority, so the removal breaks no one.',
         supportingClue: 'Consumers deploy on their own schedules, and the server logs which parameters each client sends.',
@@ -2508,14 +2508,14 @@ Summaries are needed within 3 days, and finance is watching the cost of this bac
       },
       {
         id: 'b',
-        text: 'Store prompts as immutable versions, log the version per request, and promote via eval and staged rollout.',
+        text: 'Keep immutable prompt versions, log the version per request, and promote via evals and staged rollout.',
         correct: true,
         whyItWorks: 'Immutable versions keep every past text, per-request version logging ties quality changes to a specific edit, and promotion through evals and staged rollout catches regressions early with a quick rollback, while product managers keep editing.',
         supportingClue: 'The prior text was not kept, logs record only the model ID, and product managers must keep editing frequently.',
       },
       {
         id: 'c',
-        text: 'Snapshot the prompt row nightly so that the previous day\'s prompt can be restored after an incident.',
+        text: 'Snapshot the prompt row every night so that the previous day\'s prompt can be restored after an incident.',
         correct: false,
         assumption: 'The learner assumes daily restore points are enough for traceability.',
         refutingFact: 'Several edits can occur between snapshots, and request logs still do not show which prompt served each request.',
@@ -2578,7 +2578,7 @@ The rollout plan says to proceed to 25% if error rate and latency are within lim
       },
       {
         id: 'c',
-        text: 'Halt and roll back the canary, investigate the regression, and add quality metrics to promotion criteria.',
+        text: 'Halt and roll back the canary, investigate the regression, and add quality metrics to the gate.',
         correct: true,
         whyItWorks: 'Significant increases in negative feedback and escalations are a quality regression, even with healthy errors and latency. Rolling back limits harm, and adding quality signals to the promotion criteria closes the gap in the plan.',
         supportingClue: 'Thumbs-down rose from 2.1% to 3.9% at p<0.01 while the plan checks only errors and latency.',
@@ -2669,7 +2669,7 @@ The rollout plan says to proceed to 25% if error rate and latency are within lim
       },
       {
         id: 'b',
-        text: 'Treat description edits like prompt changes: run consumers\' tool-selection evals and roll out gradually.',
+        text: 'Treat description edits as prompt changes: run consumers\' tool-selection evals and roll out gradually.',
         correct: true,
         whyItWorks: 'Tool descriptions are part of the prompt the model sees, so editing one changes behaviour. Running tool-selection evals and rolling out progressively catches shifts like the 40% drop before every consumer is affected.',
         supportingClue: 'A description-only edit changed tool selection in three agents within a day.',
@@ -2685,7 +2685,7 @@ The rollout plan says to proceed to 25% if error rate and latency are within lim
       },
       {
         id: 'd',
-        text: 'Add contract tests that validate every tool\'s JSON schema against consumers on each server release.',
+        text: 'Add contract tests that validate every tool\'s JSON schema against all consumers on each server release.',
         correct: false,
         assumption: 'The learner assumes schema validation covers all behaviour-relevant changes.',
         refutingFact: 'The input schema did not change; only the description did.',
