@@ -41,7 +41,7 @@ Workers are started with a one-line task such as "Analyse revenue quality for th
       },
       {
         id: 'c',
-        text: 'Give each worker a structured brief: its task, the fiscal year and other constraints, IDs of filings already fetched, and the output schema.',
+        text: 'Give each worker a structured brief with its task, the FY2025 constraint, IDs of filings already fetched, and an output schema.',
         correct: true,
         whyItWorks: 'Subagents only know what they are handed. An explicit brief carries the deciding constraint (FY2025) and the already-retrieved filing IDs, which removes the wrong-year reports and the duplicate fetching while keeping workers small and parallel.',
         supportingClue: 'Workers start with a one-line task while the fiscal year and retrieved filings exist only in the supervisor\'s conversation.',
@@ -82,7 +82,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
     options: [
       {
         id: 'a',
-        text: 'Cap in-flight workers in the supervisor at a limit sized to the shared rate limit, queue the rest, and dispatch as slots free.',
+        text: 'Cap in-flight workers at a limit sized to the shared rate limit, queue the rest, and dispatch as slots free.',
         correct: true,
         whyItWorks: 'The burst of 40 simultaneous starts is what triggers the 429s and the clustered retries. A concurrency cap smooths demand to what the rate limit sustains, so workers stop wasting time in backoff and the contract finishes close to its off-peak time.',
         supportingClue: 'The 429s arrive within 2 seconds of dispatching 40 workers, and the same contracts finish in 3 minutes off-peak.',
@@ -150,7 +150,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'c',
-        text: 'Have the agent ask the approver in the same chat session and keep the request open until the approver types a reply.',
+        text: 'Have the agent ask the approver in the same chat session and keep that request open until the approver types a reply.',
         correct: false,
         assumption: 'The learner assumes a synchronous human-in-the-loop exchange works regardless of how long the human takes.',
         refutingFact: 'Approvers take up to 2 days, far longer than any connection or worker can be held open.',
@@ -159,7 +159,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'd',
-        text: 'Checkpoint run state at the approval request, end the worker, resume on the approval event, and block the payment tool in code without a matching approval ID.',
+        text: 'Checkpoint at the approval request, resume on the approval event, and block the payment tool in code without an approval ID.',
         correct: true,
         whyItWorks: 'Durable checkpoints let a run survive restarts and multi-day waits without holding a process, and resuming from recorded state (not replaying the plan) avoids duplicate submissions. The code-level gate makes the approval rule deterministic, which compliance requires.',
         supportingClue: 'Approvals take up to 2 days, restarts lose in-flight runs, and compliance forbids any unapproved payment above $25,000.',
@@ -191,7 +191,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'b',
-        text: 'Have each worker return a structured result with status (found, none found or failed), error type, partial results and what it attempted.',
+        text: 'Have each worker return a status (found, none found, failed) plus error type, partial results and what it attempted.',
         correct: true,
         whyItWorks: 'An explicit status separates a valid empty result from an access failure, so the supervisor can continue, treat the fraud check as missing rather than clean, and show adjusters exactly which conclusions lack evidence.',
         supportingClue: 'A timed-out worker and a worker that truly found nothing produced almost identical text.',
@@ -250,14 +250,14 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'c',
-        text: 'Split roles: a web-only reader subagent returns prices and SKUs in a fixed schema, and the ordering agent never sees raw page text.',
+        text: 'Use a web-only reader subagent that returns prices and SKUs in a fixed schema; the ordering agent never sees page text.',
         correct: true,
         whyItWorks: 'Context isolation keeps untrusted page text away from the agent that holds purchase and email tools. The reader can be fooled but has nothing dangerous to do, and a fixed schema limits what can cross the boundary to typed fields the ordering agent needs.',
         supportingClue: 'One agent both reads untrusted supplier pages and holds the tools to create orders and send email.',
       },
       {
         id: 'd',
-        text: 'Require a second buyer to approve every purchase order so a planted order has to get past two reviewers.',
+        text: 'Require a second buyer to approve every purchase order so that any planted order has to get past two separate reviewers.',
         correct: false,
         assumption: 'The learner assumes more human review reliably catches orders that look routine.',
         refutingFact: 'The buyer approved the planted order because it looked routine; a second reviewer sees the same plausible order.',
@@ -282,14 +282,14 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
     options: [
       {
         id: 'a',
-        text: 'Retry only the failed worker, keep completed workers\' results, and send an idempotency key per merchant and step on every side-effecting call.',
+        text: 'Retry only the failed worker, keep completed results, and use per-merchant, per-step idempotency keys for side effects.',
         correct: true,
         whyItWorks: 'Retrying at the worker level stops completed side effects from re-running, and idempotency keys make any accidental repeat harmless. Recovery from transient failures stays automatic and costs one worker\'s time instead of the whole run.',
         supportingClue: 'Whole-run retries re-sent welcome emails and re-provisioned payment accounts after a single transient worker failure.',
       },
       {
         id: 'b',
-        text: 'Turn off automatic retries and page an operator to complete any run in which a worker has failed.',
+        text: 'Turn off automatic retries and page an on-call operator to complete by hand any run in which a worker has failed.',
         correct: false,
         assumption: 'The learner assumes manual handling is the safe default whenever retries cause side effects.',
         refutingFact: 'The team wants to keep automatic recovery, and 7% of runs would need an operator.',
@@ -298,7 +298,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'c',
-        text: 'Run the five workers strictly in sequence so a failure halts the run before any later side effects occur.',
+        text: 'Run the five workers strictly in sequence so that a failure halts the run before any of the later side effects can occur.',
         correct: false,
         assumption: 'The learner assumes ordering prevents duplicates.',
         refutingFact: 'The orchestrator still retries the entire run, so the steps that completed before the failure execute again.',
@@ -307,7 +307,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'd',
-        text: 'Move the welcome email to the end so that it is sent only once all the other workers have succeeded.',
+        text: 'Move the welcome email to the very end so that it is sent only after all the other workers have succeeded.',
         correct: false,
         assumption: 'The learner treats the duplicate email as the whole problem.',
         refutingFact: 'Duplicate payment accounts were also provisioned, and that worker is not the last step.',
@@ -409,7 +409,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'b',
-        text: 'After each dashboard, save a checkpoint of completed IDs, outputs and keys, and resume a fresh context from it on restart.',
+        text: 'After each dashboard, checkpoint completed IDs, outputs and keys; on restart, resume a fresh context from it.',
         correct: true,
         whyItWorks: 'Dashboards are independent units, so a small per-unit checkpoint is enough to resume where the run stopped. Idempotency keys make a dashboard that was mid-flight at reclamation safe to redo, and seeding a fresh context avoids storing or replaying long transcripts.',
         supportingClue: 'Each dashboard migrates independently, the API accepts idempotency keys, and full transcripts exceed the storage quota.',
@@ -468,7 +468,7 @@ Product wants p95 back under 5 minutes. Merging clause sections into fewer worke
       },
       {
         id: 'c',
-        text: 'Start new sessions on the new model, let in-flight sessions finish on their original version, and record the model version in session state.',
+        text: 'Start new sessions on the new model; let in-flight ones finish on their starting version, recorded in session state.',
         correct: true,
         whyItWorks: 'Sessions last at most 3 weeks and the old version remains for 10, so every in-flight session can finish on the model it started with, while new sessions get the validated new model. Recording the version makes resume behaviour deterministic and auditable.',
         supportingClue: 'No session lasts longer than 3 weeks and the old version stays available for 10 more weeks.',

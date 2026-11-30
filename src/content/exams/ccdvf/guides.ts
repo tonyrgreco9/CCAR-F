@@ -313,7 +313,7 @@ response.content[0].text --> innerHTML of chat bubble
           correct: 'b',
           why: 'Claude apps wrap your text in their own system prompt and features, while an API call contains only what you send, so formatting guidance must be added explicitly. A weaker model is tempting, but the API serves whichever model you request.',
         },
-        related: { architectLessons: ['1.7', '4.3', '5.6'], devLessons: ['dev-api-access', 'dev-security'] },
+        related: { architectLessons: ['1.7', '4.3'], devLessons: ['dev-api-access', 'dev-security'] },
       },
       {
         id: 'ccdvf-2.3',
