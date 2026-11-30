@@ -876,4 +876,263 @@ Which TWO changes correct the behaviour? Select TWO.`,
     'The subagent converts a 403 access failure into an empty result, which the coordinator reports as no studies.',
     'Error propagation in multi-agent systems needs structured failure context so the coordinator can tell "searched and found nothing" from "could not search". The coordinator can then recover through another route or state the gap, rather than aborting or guessing.',
     ['eng-multi-agent']),
+
+  // ───────────────────────── ccdvf-2.1 Messages API Mechanics ─────────────────────────
+  q('api-force-extraction-tool', 'ccdvf-2.1',
+    `A logistics app extracts shipment details from carrier emails. The request defines one tool, record_shipment, whose input_schema has the required fields, and the code reads the tool_use block's input. About 7% of responses contain only prose ("Here are the shipment details: ...") and no tool_use block, so the parser finds nothing. Every email in this pipeline should produce exactly one record_shipment call; there is no conversational reply.
+
+Which request change fixes this? Select ONE.`,
+    [
+      no('a', 'Add "Always use the record_shipment tool" to the end of the user message, after the email text, to make the expectation explicit.',
+        'Stronger instructions will make the tool call happen every time.',
+        'The tool call is required for every email, and with tool_choice left at auto, the model may still answer in prose.',
+        'The prose rate falls but does not reach zero, so the parser still fails on some emails.',
+        'Some emails legitimately needed a text reply instead of a record.'),
+      no('b', 'Set tool_choice to {"type": "any"} and add a second tool, report_unparseable, for emails that cannot be parsed.',
+        'Requiring some tool call is the same as requiring this one.',
+        'Every email should produce exactly one record_shipment call; a second tool adds a path the pipeline does not use.',
+        'The model can choose the other tool for emails it finds awkward, creating a new class of missing records.',
+        'The pipeline did need to capture unparseable emails separately for human follow-up.'),
+      ok('c', 'Set tool_choice to {"type": "tool", "name": "record_shipment"} so that every response must call that tool.',
+        'Forcing the named tool guarantees a tool_use block for record_shipment in each response, which is what the parser expects.',
+        'Every email should produce exactly one record_shipment call, and some responses are prose only.'),
+      no('d', 'Lower temperature to 0 so that the model consistently makes the same choice and calls the tool on every email.',
+        'Lower temperature removes the variation that causes prose responses.',
+        'Whether to call the tool is still left to the model under tool_choice auto; lower temperature does not force a tool call.',
+        'Emails that elicit prose may do so even more consistently.',
+        'The problem were variation in field values between runs on the same email.'),
+    ],
+    'Every email must produce exactly one record_shipment call, yet some responses contain prose only.',
+    'tool_choice controls whether the model may answer without a tool. auto lets it reply in prose; any requires some tool; tool with a name requires that specific tool. For a single-purpose extraction step, forcing the named tool is the direct fix.',
+    ['api-implement-tool-use']),
+
+  q('api-vision-image-block', 'ccdvf-2.1',
+    `An insurance app lets adjusters attach a photo of vehicle damage. The developer builds the request like this:
+
+${F}json
+{"role": "user", "content": [
+  {"type": "text",
+   "text": "Assess the damage in this photo: https://cdn.example.com/claims/8812.jpg"}
+]}
+${F}
+
+Claude replies that it cannot view images at links and asks the user to describe the damage. The image is publicly reachable over HTTPS and the model supports vision.
+
+What should the developer change? Select ONE.`,
+    [
+      ok('a', 'Send the photo as an image content block, using a URL source for that link or base64 data, next to the text instruction.',
+        'Images reach the model only as image content blocks. A URL or base64 source turns the photo into input the model can see.',
+        'The image URL is pasted inside a text block, and Claude says it cannot view images at links.'),
+      no('b', 'Put the image link in the system prompt so that the model treats it as trusted reference material for the whole conversation.',
+        'Placement in the system prompt changes how the model handles a URL.',
+        'A URL is text wherever it is placed; the model does not fetch it.',
+        'Same refusal, now with the link stored in the system prompt for every turn.',
+        'The task were to give the model a written policy as standing reference material.'),
+      no('c', 'Enable the web fetch tool so that the model can download the image from the link before answering the adjuster.',
+        'The model needs a tool to fetch the image first.',
+        'The API accepts the image directly as an image block, which is simpler and does not depend on a tool call.',
+        'Adds a tool round trip and a dependency, for something the request could carry itself.',
+        'The model had to discover and fetch pages it was not given in advance.'),
+      no('d', 'Switch to a model tier with vision support, since this error means the current model cannot process images.',
+        'The reply means the model lacks vision.',
+        'The model supports vision; the image never reached it as an image.',
+        'Cost changes, but the reply is the same because the request still sends only text.',
+        'The model in use genuinely lacked image input support.'),
+    ],
+    'The image is sent as a URL inside a text block rather than as an image content block.',
+    'Vision input uses image content blocks with a base64 or URL source. A URL in text is just text; the model does not fetch it. Changing models or adding a fetch tool misdiagnoses the problem.',
+    ['api-client-sdks']),
+
+  q('api-thinking-blocks-in-loop', 'ccdvf-2.1',
+    `A developer enables thinking on a tool-using request. To save tokens, the loop keeps only text and tool_use blocks when appending Claude's turn:
+
+${F}python
+kept = [b for b in resp.content if b.type in ("text", "tool_use")]
+messages.append({"role": "assistant", "content": kept})
+messages.append({"role": "user", "content": tool_results})
+${F}
+
+The next request, which carries the tool results, fails with a 400 invalid_request_error about thinking blocks. Requests without tools work.
+
+What is the fix? Select ONE.`,
+    [
+      no('a', 'Disable thinking on the requests that carry tool results and enable it only on the first request of each turn.',
+        'Thinking is incompatible with tool results.',
+        'Thinking works with tool use as long as the assistant turn is passed back intact.',
+        'Reasoning quality drops on the steps that follow tool results.',
+        'The application did not need thinking on any step after the first.'),
+      no('b', 'Summarise the thinking into a text block and append that summary to the assistant message in place of the thinking blocks.',
+        'The API needs the gist of the reasoning, not the original blocks.',
+        'The API validates the original thinking blocks; a rewritten summary is not accepted in their place.',
+        'Requests still fail, or the model loses continuity with its actual reasoning.',
+        'The goal were to show users a readable explanation of the reasoning.'),
+      no('c', 'Retry the failed request with exponential backoff, since the error is caused by load during long thinking turns.',
+        'The 400 is transient.',
+        'invalid_request_error means the request is malformed; it fails identically every time.',
+        'Repeated failures on every tool-using turn.',
+        'The error were overloaded_error or rate_limit_error.'),
+      ok('d', 'Append the assistant\'s full content unchanged, thinking blocks included, before the user message that carries the tool results.',
+        'With thinking and tool use, the thinking blocks from the assistant turn must go back as they were so the model can continue the same reasoning. Passing the content unchanged satisfies the API.',
+        'The loop strips thinking blocks from the assistant turn and the next request fails about thinking blocks.'),
+    ],
+    'The loop strips thinking blocks from the assistant turn before sending tool results back.',
+    'When thinking is used with tools, the assistant turn that requested the tools must be returned unchanged, thinking blocks included, alongside the tool results. Editing, summarising or dropping those blocks breaks the request. Retrying a 400 does not help.',
+    ['api-extended-thinking', 'api-implement-tool-use']),
+
+  q('api-cache-stable-tool-prefix', 'ccdvf-2.1',
+    `A help-desk assistant sends a 6,000-token system prompt marked with cache_control. To keep requests small, the code builds the tools array per request, including only the tools relevant to the user's department and sorting them by recent usage. Usage logs show cache_read_input_tokens is 0 on almost every request, while cache_creation_input_tokens is charged repeatedly. Requests from the same department arrive seconds apart.
+
+What explains the misses, and what fixes them? Select ONE.`,
+    [
+      no('a', 'The breakpoint is in the wrong place; move cache_control from the system prompt to the last user message instead.',
+        'A later breakpoint caches more and therefore hits more often.',
+        'The cached prefix includes the tools, which vary in membership and order; moving the breakpoint keeps that variation in the prefix.',
+        'Prefixes become unique per request, so there are still no cache reads.',
+        'Tools and system prompt were identical across requests and most of the conversation were shared.'),
+      ok('b', 'Tools come before the system prompt in the cached prefix, so varying them breaks the cache; send one stable, identically ordered tool list.',
+        'The cache matches an exact prefix that starts with the tools. A stable tool list lets the tools and the 6,000-token system prompt be reused on every request.',
+        'The tools array is rebuilt per request with different tools and a usage-based order, and cache reads are almost always zero.'),
+      no('c', 'Cache entries expire before the next request arrives; use a longer cache lifetime so entries survive between requests.',
+        'The entries are expiring.',
+        'Requests from the same department arrive seconds apart, well within the default lifetime.',
+        'Higher cache-write cost with no change in the hit rate.',
+        'Requests arrived more than several minutes apart.'),
+      no('d', 'The system prompt is too long to cache in one piece; split it into two blocks, each with its own cache_control marker.',
+        'Long prompts cannot be cached as one block.',
+        'The 6,000-token prompt is cacheable; the misses come from what precedes it in the prefix.',
+        'More breakpoints with the same prefix variation, so the hit rate stays at zero.',
+        'Parts of the system prompt changed on different schedules and needed separate reuse.'),
+    ],
+    'The tools array varies per request in membership and order, and tools precede the system prompt in the cached prefix.',
+    'Prompt caching matches exact prefixes in the order tools, system, messages. Anything that varies early in that order, such as a per-request tool list or ordering, invalidates the cache for everything after it. Keep stable content stable and early.',
+    ['api-prompt-caching']),
+
+  q('api-max-tokens-truncated-json', 'ccdvf-2.1',
+    `A reporting service asks Claude to return a JSON array summarising every line item in a contract. On long contracts, json.loads() raises "Unterminated string" errors. Logs for the failing calls show:
+
+${F}json
+{"stop_reason": "max_tokens",
+ "usage": {"input_tokens": 18240, "output_tokens": 1024}}
+${F}
+
+Successful calls have stop_reason "end_turn" and output_tokens below 1,024. The request sets max_tokens to 1024.
+
+Which change addresses the cause? Select ONE.`,
+    [
+      no('a', 'Wrap json.loads() in a retry that resends the same request up to three times whenever parsing fails.',
+        'The malformed JSON is a random glitch.',
+        'Failing calls stop at exactly 1,024 output tokens with stop_reason max_tokens, so the same request stops at the same limit.',
+        'Three times the cost per long contract and the same truncated output.',
+        'Failures were random, on short outputs that had ended with end_turn.'),
+      no('b', 'Repair the truncated JSON by closing open strings and brackets so that whatever was generated can still be parsed.',
+        'Recovering the partial output is good enough.',
+        'The missing line items were never generated; repairing the syntax silently drops them.',
+        'Reports parse cleanly but omit items with no warning.',
+        'Partial results were acceptable and clearly flagged as incomplete.'),
+      ok('c', 'Check stop_reason before parsing, raise max_tokens to fit the longest reports, and treat a max_tokens stop as incomplete.',
+        'The output limit is the cause, so raising it lets long reports finish, and checking stop_reason means any future truncation is detected instead of parsed.',
+        'Failing calls show stop_reason max_tokens with output_tokens exactly equal to the max_tokens setting.'),
+      no('d', 'Add an instruction to keep the JSON compact, without whitespace, so that the full array fits inside 1,024 tokens.',
+        'Formatting overhead is what pushes output past the limit.',
+        'The output scales with the number of line items, so long contracts will still exceed 1,024 tokens.',
+        'Fewer failures on mid-length contracts and the same failures on long ones.',
+        'Outputs were only slightly over the limit and mostly whitespace.'),
+    ],
+    'Failing calls end with stop_reason max_tokens at exactly the 1,024-token limit.',
+    'A max_tokens stop means the output was cut off at the limit. Raise max_tokens to fit the expected output and always check stop_reason before parsing, so truncation is treated as incomplete rather than retried or patched.',
+    ['api-stop-reasons']),
+
+  q('api-batch-overnight-reviews', 'ccdvf-2.1',
+    `An e-commerce company wants sentiment and topic labels for 200,000 product reviews collected each day. Labels feed a dashboard that analysts open the next morning. Each review is labelled with one self-contained request with no tool calls. The team is paying full realtime prices and hitting rate limits during the day, which slows its customer-facing chat feature that shares the same organisation.
+
+Which approach should the developer take? Select ONE.`,
+    [
+      no('a', 'Keep realtime requests but run them through a queue at reduced concurrency so that the chat feature always keeps rate-limit headroom.',
+        'Throttling alone solves both the cost and the rate-limit problem.',
+        'Labels are not needed until the next morning, and the team is paying full realtime prices.',
+        'Rate-limit contention eases but the cost stays at full realtime rates.',
+        'Labels were needed within minutes of each review being posted.'),
+      no('b', 'Switch the labelling requests to the largest model tier so that fewer review labels need to be corrected later.',
+        'A larger model reduces overall cost through better accuracy.',
+        'Nothing in the scenario reports a quality problem; the problems are cost and rate-limit contention.',
+        'Higher cost per request and the same daytime rate-limit pressure.',
+        'Evaluation showed the current tier mislabelled a significant share of reviews.'),
+      no('c', 'Combine all 200,000 reviews into one long request with a single prompt asking for every label at once.',
+        'Fewer requests means lower cost.',
+        'Each review is a self-contained request; one giant request would exceed context limits and output limits.',
+        'The request fails or returns truncated, incomplete labels.',
+        'There were a few dozen short reviews that fit comfortably in one request.'),
+      ok('d', 'Submit each day\'s reviews to the Message Batches API overnight, with each review\'s ID as custom_id, and map results back by it.',
+        'Batch processing costs about half as much, runs separately from realtime traffic, and finishes within the next-morning window; custom_id maps each result to its review.',
+        'Labels are needed the next morning, each request is self-contained with no tools, and realtime traffic is being slowed.'),
+    ],
+    'Labels are not needed until the next morning, and each review is a self-contained single request.',
+    'The Message Batches API suits large volumes of independent, single-call requests with no latency requirement: about half the cost, results within 24 hours and often much sooner, and matching by custom_id. Realtime remains right when results are needed immediately.',
+    ['api-batch']),
+
+  q('api-batch-cannot-run-tool-loop', 'ccdvf-2.1',
+    `A team runs a contract-review agent that, for each contract, makes 4–6 tool calls (clause lookups, a risk-score API) before writing its assessment. They have 30,000 legacy contracts to review over the next two weeks and want the batch discount. A developer proposes submitting each contract as one Message Batches request with the tools defined, expecting each batch item to run the whole tool loop and return the final assessment.
+
+What should the team do? Select ONE.`,
+    [
+      ok('a', 'Keep the tool loop on realtime requests, or restructure so batched steps are single calls whose tool data is fetched in advance.',
+        'A batch request is one Messages call; it can return a tool_use but cannot run the loop. Prefetching the clause and risk data lets each contract become a single batchable call.',
+        'Each contract needs 4–6 sequential tool calls, and the proposal expects one batch item to run the whole loop.'),
+      no('b', 'Submit the requests as proposed; the batch system executes the defined tools and continues each conversation automatically.',
+        'Batch processing runs client-side tool loops on the caller\'s behalf.',
+        'Each batch request is a single Messages call; the batch system cannot run the team\'s own tools.',
+        'Most results end at a tool_use stop with no assessment, wasting the batch.',
+        'The assessment needed no tools and could be produced in one call.'),
+      no('c', 'Submit the requests with tool_choice set to none so that every batch item returns a finished assessment.',
+        'Disabling tools lets the batch finish while keeping quality.',
+        'The assessment depends on clause lookups and risk scores that the tools supply.',
+        'Assessments are written without the data they depend on, so quality drops sharply.',
+        'The tool data were optional extras that did not affect the assessment.'),
+      no('d', 'Submit one batch per tool round, waiting up to 24 hours per round, so all contracts advance one step per batch.',
+        'Chaining batches by round is an efficient way to run tool loops.',
+        'With 4–6 rounds each taking up to 24 hours, the work could overrun the two-week window.',
+        'A slow, fragile pipeline whose duration is unpredictable and could exceed the deadline.',
+        'Each contract needed only one tool round and there were weeks of slack.'),
+    ],
+    'Each contract needs a multi-step tool loop, but a batch item is a single Messages call.',
+    'Batch requests are independent single calls; any client-side tool execution has to happen outside the batch. Keep multi-turn tool loops in realtime, or restructure the work so that the batched step is a single call with its data supplied up front.',
+    ['api-batch', 'api-implement-tool-use']),
+
+  q('api-stop-reason-handling', 'ccdvf-2.1',
+    `A research feature uses Anthropic's server-side web search tool together with one client-side tool, save_note. The handler treats any stop_reason other than "end_turn" as an error and shows "Something went wrong." Logs of failing requests show two stop reasons:
+
+${F}text
+stop_reason: "tool_use"   (content ends with tool_use name=save_note)
+stop_reason: "pause_turn" (content includes server tool use / web search results)
+${F}
+
+The developer is rewriting the handler.
+
+Which TWO behaviours should the new handler implement? Select TWO.`,
+    [
+      no('a', 'On "pause_turn", treat the response as final and show the user whatever text has been produced so far.',
+        'pause_turn means the model has finished.',
+        'pause_turn means a long-running turn was paused; the model has not finished its answer.',
+        'Users see incomplete answers presented as finished.',
+        'The stop reason were "end_turn", which does mark completion.'),
+      ok('b', 'On "tool_use", run save_note and send a user message whose tool_result block has the matching tool_use_id.',
+        'tool_use means Claude is waiting for a client-side tool; running it and returning the result lets the turn continue.',
+        'Failing responses end with a tool_use block for save_note, the client-side tool.'),
+      no('c', 'On "tool_use", retry the same request because a tool_use stop means the model did not produce a usable answer.',
+        'tool_use is a failure to retry.',
+        'tool_use is a normal request for the client to run a tool and continue.',
+        'The same request yields the same tool request; the task never progresses.',
+        'The response were an error such as overloaded_error.'),
+      no('d', 'On either stop reason, increase max_tokens and resend the original request from the beginning of the conversation.',
+        'Both stops are caused by insufficient output allowance.',
+        'Neither tool_use nor pause_turn means the output limit was hit; that is "max_tokens".',
+        'Wasted calls that end the same way.',
+        'The logs had shown stop_reason "max_tokens".'),
+      ok('e', 'On "pause_turn", send a follow-up request that includes the paused assistant response unchanged so Claude can continue.',
+        'Sending the paused response back lets the server-side work resume from where it stopped and finish the answer.',
+        'Responses with web search content end with stop_reason "pause_turn".'),
+    ],
+    'tool_use means a client tool is waiting; pause_turn means a server-tool turn was paused and should be continued.',
+    'Handlers should branch on stop_reason: tool_use requires running client tools and returning tool_result blocks; pause_turn requires sending the paused response back so the model can continue; max_tokens signals truncation; end_turn signals completion. Treating everything but end_turn as an error breaks normal flows.',
+    ['api-stop-reasons', 'api-tool-use']),
 ];
