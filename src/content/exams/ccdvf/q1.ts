@@ -1350,4 +1350,234 @@ Which TWO controls should be implemented in application code? Select TWO.`,
     'Both requirements say "never": cross-tenant exposure and malformed writes must be prevented, not just discouraged.',
     'Requirements phrased as "never" belong in deterministic code at the boundary: scope what enters the prompt by identity, and validate what leaves it before it is stored. Prompt instructions are useful but probabilistic.',
     ['api-structured-outputs', 'guard-jailbreaks']),
+
+  // ───────────────────────── ccdvf-2.3 Configuration and SDLC Integration ─────────────────────────
+  q('cfg-pin-model-snapshot', 'ccdvf-2.3',
+    `A claims-coding service's deployment config contains:
+
+${F}yaml
+# config/production.yaml
+model: claude-sonnet-4-5          # alias
+prompt_version: claims-v14
+# config/staging.yaml
+model: claude-sonnet-4-5          # alias
+prompt_version: claims-v15-rc
+${F}
+
+One Monday, production output formatting changed slightly and a downstream parser began rejecting 3% of responses. There was no deploy, no config change and no prompt change over the weekend. The team must avoid unreviewed behaviour changes in production.
+
+What configuration change addresses this? Select ONE.`,
+    [
+      no('a', 'Set temperature to 0 in production so that responses stay identical from one day to the next.',
+        'Temperature 0 makes outputs fixed across model updates.',
+        'Nothing in the team\'s code or config changed; temperature does not stop the model behind an alias from changing.',
+        'Output varies slightly less between calls, but the next model update still changes it.',
+        'The variation were between repeated calls to the same, unchanged model.'),
+      no('b', 'Point production at staging\'s configuration so that both environments always run identical model and prompt settings.',
+        'Matching environments prevents surprises.',
+        'Staging runs an unreleased prompt candidate, and both environments use the same alias anyway.',
+        'An unreviewed prompt reaches production and the alias problem remains.',
+        'Staging held the reviewed production configuration and production had drifted from it.'),
+      ok('c', 'Pin production to a dated model snapshot ID instead of the alias, and move it only after regression evals pass on a new one.',
+        'A dated snapshot does not change underneath the service, so behaviour changes only when the team deliberately updates the pin after evaluating the new snapshot.',
+        'Behaviour changed with no deploy, config or prompt change, and production uses an alias.'),
+      no('d', 'Add a retry in the parser so that rejected responses are regenerated until they match the expected format.',
+        'Retrying absorbs small format changes.',
+        'The requirement is to avoid unreviewed behaviour changes in production; retries only mask them.',
+        'Higher cost and a silent dependency on whatever the alias resolves to next.',
+        'Failures were random, rare and transient rather than a systematic format shift.'),
+    ],
+    'Behaviour changed with no deploy, config or prompt change, and production refers to the model by alias.',
+    'Aliases can resolve to newer snapshots over time. Production should pin a dated snapshot so that model behaviour changes only through a deliberate, evaluated config change; staging is where a new snapshot is trialled against regression evals.',
+    ['api-models', 'eval-tests']),
+
+  q('cfg-prompt-versioning', 'ccdvf-2.3',
+    `A team's system prompts live as string literals scattered across three services, and engineers edit them directly in feature branches. Last month answer quality dropped for a week; nobody could tell which prompt edit caused it, which requests used which wording, or how to roll back only the prompt without reverting unrelated code. The team wants future prompt changes to be traceable and reversible.
+
+Which TWO practices should the team adopt? Select TWO.`,
+    [
+      ok('a', 'Store each prompt as a versioned file or registry entry with an ID, and log that prompt version with every request.',
+        'Version IDs in logs tie each response to the exact wording used, so a regression can be traced to a specific prompt change.',
+        'Nobody could tell which edit caused the drop or which requests used which wording.'),
+      no('b', 'Freeze all prompt edits until the next major release and make every prompt change part of that release.',
+        'Fewer changes means fewer regressions.',
+        'The goal is traceable and reversible changes, not stopping changes.',
+        'Needed fixes are delayed for months and the next regression is just as hard to trace.',
+        'The product were in a regulated freeze period ahead of an audit.'),
+      no('c', 'Ask the model to report, at the end of each response, which version of its instructions it is following.',
+        'The model can reliably report its own prompt version.',
+        'The model only knows what it is shown; a self-report is not an authoritative record.',
+        'Unreliable version data and extra tokens on every response.',
+        'The version string were injected by code and only echoed for debugging.'),
+      ok('d', 'Run the regression eval suite on each prompt change in CI, and promote or roll back prompt versions separately from code deploys.',
+        'Evaluating each prompt version before promotion catches regressions, and promoting prompts on their own lets the team revert only the prompt.',
+        'The team could not roll back only the prompt without reverting unrelated code.'),
+      no('e', 'Consolidate all three services\' prompts into one shared prompt so that there is only one thing to change.',
+        'One shared prompt is easier to manage.',
+        'The services do different jobs; merging prompts does not make changes traceable or reversible.',
+        'Each service\'s behaviour degrades and every change now affects all three.',
+        'The three prompts were near-identical copies of the same instructions.'),
+    ],
+    'The team could not tell which prompt edit caused the drop, which requests used it, or roll back the prompt alone.',
+    'Prompts are configuration that changes behaviour, so they need versioning: stable IDs, a version logged per request, evaluation before promotion and rollback independent of code. This makes regressions traceable and reversible.',
+    ['eval-tests']),
+
+  q('cfg-path-scoped-rules', 'ccdvf-2.3',
+    `A monorepo's root CLAUDE.md has grown to 900 lines. About 200 lines are database-migration conventions that matter only when Claude Code works on files under db/migrations/, but they load into every session and developers report Claude applying migration rules to unrelated frontend code. The conventions must stay shared with the whole team through the repository.
+
+What is the best configuration change? Select ONE.`,
+    [
+      no('a', 'Move the migration conventions into each developer\'s ~/.claude/CLAUDE.md so that they load only for people who work on the database.',
+        'User-level memory is the right place for specialised rules.',
+        'The conventions must stay shared with the whole team through the repository.',
+        'Rules diverge between developers, and anyone without them writes non-conforming migrations.',
+        'The conventions were personal preferences rather than team standards.'),
+      ok('b', 'Move them into a .claude/rules/ file whose paths frontmatter matches db/migrations/**, committed to the repo.',
+        'A path-scoped rules file is shared through the repo but loads only when Claude works on matching files, so migration rules stop affecting frontend work.',
+        'The conventions matter only for files under db/migrations/ and must stay shared via the repository.'),
+      no('c', 'Turn the migration conventions into a custom slash command that developers run before working on migrations.',
+        'An on-demand command is the right container for conventions.',
+        'The conventions should apply automatically whenever Claude touches migration files, not depend on someone remembering a command.',
+        'Migrations written without the command ignore the conventions.',
+        'The workflow were an explicit procedure developers chose to start, such as generating a migration.'),
+      no('d', 'Keep them in the root CLAUDE.md under a heading such as "Only for migrations" so that Claude knows when they apply.',
+        'A heading reliably scopes instructions.',
+        'Developers already report the rules bleeding into frontend work while they load in every session.',
+        'Every session still pays for 200 irrelevant lines and the bleed-through continues.',
+        'The conventions were short and the misapplication were rare.'),
+    ],
+    'The conventions apply only to db/migrations/ files, must stay shared via the repo, and currently load everywhere.',
+    'Claude Code memory has scopes: user-level files are personal, project CLAUDE.md is shared and always loaded, and rules files with paths frontmatter load only for matching files. Conditional, team-wide conventions fit path-scoped rules.',
+    ['cc-memory']),
+
+  q('cfg-managed-settings-deny', 'ccdvf-2.3',
+    `A security team requires that Claude Code on every company laptop can never read files matching .env* or run curl, across all repositories. Some developers have permissive allow rules in their user settings, and some repositories commit their own .claude/settings.json. IT already deploys configuration files to laptops through device management. The rule must not be overridable by developers or repositories.
+
+Where should the deny rules be configured? Select ONE.`,
+    [
+      ok('a', 'In the managed (enterprise policy) settings file deployed by device management, which takes precedence over user and project settings.',
+        'Managed policy settings sit at the top of the precedence order and cannot be overridden by user or project settings, which matches a company-wide, non-overridable rule.',
+        'The rule must apply to every laptop and repository and must not be overridable; IT can already deploy files to laptops.'),
+      no('b', 'In each repository\'s committed .claude/settings.json, added through a pull request to every repository.',
+        'Project settings are the strongest shared configuration.',
+        'The rule must cover all repositories and resist override; project settings are per-repo and below managed policy.',
+        'Repositories without the change, or with conflicting edits, are not covered.',
+        'The rule applied to a single repository and its contributors.'),
+      no('c', 'In each developer\'s ~/.claude/settings.json, with instructions not to remove the deny rules.',
+        'User settings apply everywhere a developer works, so they are sufficient.',
+        'Developers can edit their own user settings, and the rule must not be overridable by them.',
+        'Any developer can remove or weaken the rules, deliberately or by accident.',
+        'The rule were a personal safety preference for one developer.'),
+      no('d', 'In each repository\'s .claude/settings.local.json so that the rules stay out of version control.',
+        'Local settings are more authoritative than shared ones.',
+        'Local project settings are personal and git-ignored; they are not distributed to anyone.',
+        'The rules exist only on machines where someone created them by hand.',
+        'One developer wanted a personal override in one repository.'),
+    ],
+    'The rule must cover every laptop and repository and must not be overridable by developers or repositories.',
+    'Claude Code settings have a precedence order with managed policy settings at the top, then command-line arguments, local project, shared project and user settings. Organisation-wide rules that must not be overridden belong in managed settings deployed by IT.',
+    ['cc-settings', 'cc-iam']),
+
+  q('cfg-ci-headless-allowed-tools', 'ccdvf-2.3',
+    `A team adds a GitHub Actions job that runs Claude Code headlessly to fix lint errors on pull requests:
+
+${F}yaml
+- run: claude -p "Fix all ESLint errors in the changed files, then run npm run lint" --output-format json
+${F}
+
+The job log shows Claude reading files but every Edit and Bash call is rejected because it needs permission, and the job ends without changes. The runner has repository secrets in its environment, and the team wants only the access the task needs.
+
+What should the developer change? Select ONE.`,
+    [
+      no('a', 'Add --dangerously-skip-permissions so that no tool call in the job ever waits for approval.',
+        'Removing all permission checks is the standard way to run in CI.',
+        'The runner holds repository secrets, and the team wants only the access the task needs.',
+        'Claude could run any command with access to the secrets.',
+        'The job ran in an isolated container with no secrets or network access.'),
+      no('b', 'Raise --max-turns so that Claude has enough turns to retry the edits until they eventually succeed.',
+        'Calls failed because the session ran out of turns.',
+        'The log shows each call rejected for lack of permission, not a turn limit.',
+        'More rejected calls and a longer job, still with no changes.',
+        'The log showed the run stopping at the turn limit mid-task.'),
+      no('c', 'Run Claude Code interactively in the job so that a maintainer can approve each tool call from the Actions log.',
+        'Interactive approvals can be handled in CI.',
+        'Actions jobs are non-interactive; nobody can answer prompts in the log.',
+        'The job hangs or fails while waiting for input.',
+        'The task ran locally with a developer present to approve calls.'),
+      ok('d', 'Pre-approve only what the task needs, e.g. --allowedTools "Read,Edit,Bash(npm run lint:*)", in the headless call.',
+        'Headless runs cannot prompt, so needed tools must be pre-approved. Allowing Edit and only the lint command grants what the task needs without broad shell access.',
+        'Edit and Bash calls are rejected for needing permission, and the runner holds secrets, so access must be minimal.'),
+    ],
+    'Every Edit and Bash call is rejected for needing permission in a non-interactive run that holds secrets.',
+    'Headless Claude Code cannot ask for approval, so CI jobs pre-approve the tools they need with --allowedTools or settings. Scope the allowance to the task, especially when secrets are present, rather than bypassing permissions entirely.',
+    ['cc-headless', 'cc-github-actions']),
+
+  q('cfg-mcp-env-per-environment', 'ccdvf-2.3',
+    `A repository commits this .mcp.json so that Claude Code sessions and CI jobs can query the issue tracker:
+
+${F}json
+{"mcpServers": {"tracker": {
+  "type": "http",
+  "url": "https://tracker.internal.example/mcp",
+  "headers": {"Authorization": "Bearer \${TRACKER_TOKEN}"}
+}}}
+${F}
+
+It works on developers' laptops. In the staging CI pipeline, every tracker tool call fails with 401 Unauthorized. The staging runner's environment defines TRACKER_URL and API_TOKEN but not TRACKER_TOKEN.
+
+What is the correct fix? Select ONE.`,
+    [
+      no('a', 'Replace \${TRACKER_TOKEN} in .mcp.json with the actual token value so that every environment gets the same working credential.',
+        'Hard-coding removes environment differences.',
+        'The file is committed to the repository, so a real token would be exposed to everyone with access.',
+        'A credential in version control that must be rotated, plus a shared identity across environments.',
+        'The value were a non-secret setting such as a public base URL.'),
+      ok('b', 'Define TRACKER_TOKEN in the staging runner\'s secret store with a staging-scoped token, leaving .mcp.json unchanged.',
+        'The config expands \${TRACKER_TOKEN} from the environment; providing it on the staging runner fixes authentication without committing a secret.',
+        'The staging runner defines API_TOKEN but not TRACKER_TOKEN, and the committed config references TRACKER_TOKEN.'),
+      no('c', 'Move the tracker server into each developer\'s user-scope MCP configuration so that CI no longer depends on .mcp.json.',
+        'User-scope config is more reliable than project config.',
+        'The failure is in CI, which has no developer user config; the server must stay shared.',
+        'CI loses tracker access entirely and teammates lose the shared setup.',
+        'The tracker were a personal tool used by a single developer.'),
+      no('d', 'Retry tracker calls with exponential backoff, since 401 responses from internal services are often transient.',
+        'A 401 will clear on retry.',
+        'The token variable is missing in staging, so every call is unauthenticated.',
+        'Repeated 401s and longer CI jobs.',
+        'The token were valid and the service intermittently returned 401 under load.'),
+    ],
+    'The committed config reads TRACKER_TOKEN, which the staging runner does not define.',
+    'Shared MCP configuration commits structure and references credentials through environment-variable expansion. Each environment must supply its own values; a missing variable fails only in that environment. Never commit the secret itself.',
+    ['cc-mcp']),
+
+  q('cfg-team-wide-claude-code', 'ccdvf-2.3',
+    `A team adopts two Claude Code conventions: (1) always use the project's pnpm scripts rather than npm, and follow its error-handling pattern; (2) allow Claude to run pnpm test and pnpm lint without asking. Both must apply to every developer who clones the repository and to the CI job that runs Claude Code headlessly. A developer currently has both only in files on their own laptop.
+
+Which TWO files should hold these conventions? Select TWO.`,
+    [
+      no('a', 'The developer\'s ~/.claude/CLAUDE.md, extended with the pnpm and error-handling instructions.',
+        'User memory applies wherever the developer works, so it covers the team.',
+        'The conventions must apply to every developer who clones the repository and to CI.',
+        'Only that developer\'s sessions follow the conventions.',
+        'The conventions were personal preferences for one developer\'s workflow.'),
+      no('b', 'The repository\'s .claude/settings.local.json, with the pnpm test and pnpm lint allow rules added.',
+        'Settings inside the repository directory are shared automatically.',
+        'Local project settings are personal and not committed, so clones and CI never receive them.',
+        'Other developers and CI still get permission prompts or rejections.',
+        'One developer wanted personal allow rules that teammates should not inherit.'),
+      ok('c', 'The project CLAUDE.md, committed to the repository, holding the pnpm and error-handling instructions.',
+        'Project CLAUDE.md is loaded for anyone working in the repository, including headless CI runs, so the instructions reach the whole team.',
+        'The instructions must apply to every developer who clones the repository and to CI.'),
+      no('d', 'A CLAUDE.local.md file in the repository root containing both the instructions and the allow rules.',
+        'A local memory file in the repo is shared with everyone.',
+        'Local memory files are personal and not intended to be committed; allow rules also belong in settings, not memory.',
+        'Neither convention reaches teammates or CI, and the permission rules do not take effect.',
+        'One developer needed private notes about their own environment.'),
+      ok('e', 'The committed .claude/settings.json, with allow rules for the pnpm test and pnpm lint commands.',
+        'Shared project settings are committed, so every clone and the CI job get the same pre-approved commands.',
+        'The allow rules must apply to every developer and to the headless CI job.'),
+    ],
+    'Both conventions must reach every clone and the CI job, so they must live in committed project files.',
+    'Instructions belong in memory files and permissions in settings files; team-wide versions of each are the committed project CLAUDE.md and .claude/settings.json. User-level and local files are personal and do not reach teammates or CI.',
+    ['cc-memory', 'cc-settings']),
 ];
