@@ -1204,4 +1204,252 @@ Which choice is easiest to justify? Select ONE.`,
     'A tuned prompt, an existing per-segment regression suite, and a fixed retirement date.',
     'Plan model upgrades as releases: evaluate the new model against the regression suite, fix what it exposes, and roll out gradually, well before the old snapshot\'s retirement.',
     ['api-models', 'eval-tests']),
+
+  q('tier-complexity-routing', 'ccdvf-5.2',
+    `An internal developer portal answers engineers' questions. About 85% are simple lookups (syntax, where a config value lives); 15% are multi-file debugging questions. The large tier costs about five times as much per token as the small tier. A cheap pre-step already labels each question simple or complex with 94% accuracy. Evaluation results:
+
+\`\`\`text
+              simple   complex
+small tier    95%      58%
+large tier    96%      88%
+\`\`\`
+
+The team must keep costs down, and complex questions must be answered well. Which design fits? Select ONE.`,
+    [
+      no('a', 'Send every question to the large tier, since one model is simpler to run and has the best quality.',
+        'Assumes operational simplicity outweighs cost when quality matters somewhere.',
+        'On the 85% of simple questions the large tier gains one point at about five times the price.',
+        'Spend rises several-fold for almost no quality gain on most traffic.',
+        'Volume were tiny, so the price difference did not matter to the budget.'),
+      no('b', 'Send every question to the small tier and add "think carefully" to the prompt for hard questions.',
+        'Assumes a prompt nudge can close a 30-point capability gap.',
+        'On complex questions the small tier scores 58% against 88%, a gap a phrase in the prompt will not close.',
+        'Complex debugging questions keep getting poor answers.',
+        'Complex questions were rare enough, or low-stakes enough, that weaker answers were acceptable.'),
+      no('c', 'Send every question to a mid tier as a compromise between the costs and the quality of both.',
+        'Assumes a middle option balances both requirements.',
+        'No mid-tier results were measured, and a compromise still overpays on simple questions while possibly underperforming on complex ones.',
+        'The team ships an unmeasured choice that may fail both goals.',
+        'Measurements had shown a mid tier close to large on complex questions at a much lower price.'),
+      ok('d', 'Route by complexity: the small tier for simple questions and the large tier for complex ones.',
+        'Routing spends the large tier\'s price only on the 15% of questions where it adds 30 points, while simple questions go to a tier that is nearly as good at a fraction of the cost.',
+        'Small and large are nearly equal on simple questions but 30 points apart on complex ones, and a 94%-accurate router exists.'),
+    ],
+    'The tiers are nearly equal on simple questions but far apart on complex ones, and a cheap router already exists.',
+    'When a workload mixes easy and hard requests and the tiers differ mainly on the hard ones, route by difficulty so each request gets the cheapest tier that meets its quality bar.',
+    ['api-models']),
+
+  q('tier-upgrade-format-regression', 'ccdvf-5.2',
+    `A team is evaluating a newer model in staging; production stays pinned to the current snapshot. On the 500-case regression suite, the overall pass rate rises from 91% to 94%, but the "output format" segment falls from 99% to 93%. In the failing cases, the prompt says "List the top issues" early on, and a JSON example appears much later. The old model returned JSON like the example; the new model follows the earlier instruction literally and returns a bulleted list. Which TWO actions should the team take? Select TWO.`,
+    [
+      no('a', 'Promote the new model now, since the overall pass rate went up by three points.',
+        'Assumes the overall pass rate is the deciding number.',
+        'The output-format segment dropped six points, and those failures break downstream parsing.',
+        'About 7% of production responses fail to parse after the switch.',
+        'Every segment had held steady or improved alongside the overall gain.'),
+      ok('b', 'Keep production on the pinned snapshot until the format segment is back above its threshold.',
+        'Pinning lets the team adopt the new model on its own schedule, after the regression is closed rather than in production.',
+        'Production is pinned and the format segment regressed from 99% to 93%.'),
+      no('c', 'Drop the new model and stay on the current snapshot until that snapshot is retired.',
+        'Assumes any regression means the model is unsuitable.',
+        'The overall pass rate improved, and the regression has an identifiable prompt-level cause.',
+        'The team gives up real gains and faces a rushed migration at retirement.',
+        'The new model had regressed broadly across segments with no clear cause.'),
+      ok('d', 'State the JSON format explicitly, or use structured outputs, then re-run the full suite.',
+        'The new model reads instructions more literally, so making the format requirement explicit fixes the cause, and re-running the suite checks the fix and the other segments.',
+        'The prompt asks to "List the top issues" early and only shows JSON in a later example.'),
+      no('e', 'Promote the new model and add a converter that turns bulleted lists into the expected JSON.',
+        'Assumes post-processing can reliably absorb the new behavior.',
+        'The cause is an ambiguous prompt that can be fixed directly, and a converter guesses at structure.',
+        'A fragile parser enters production and breaks on the next variation.',
+        'The prompt could not be changed, for example because a partner owned it.'),
+    ],
+    'The overall score improved but one segment regressed, with a clear prompt-level cause.',
+    'Release planning means reading per-segment results, not only the headline number. Keep production pinned, fix the cause the suite exposes (newer models often follow instructions more literally), and re-run before promoting.',
+    ['api-models', 'eval-tests']),
+
+  // ========= Domain 5: Model Selection and Optimization — 5.3 Cost Diagnosis and Optimization =========
+  q('cost-rolling-cache-breakpoint', 'ccdvf-5.3',
+    `A coding agent runs 30–60 turn sessions, with turns every 20–90 seconds. Each request resends a 4,000-token system prompt, 6,000 tokens of tool definitions and the full conversation history, which grows to about 120,000 tokens. The only cache breakpoint sits after the tool definitions. The usage dashboard shows:
+
+\`\`\`text
+turn  cache_read  cache_write  uncached_input
+  5     10,000         0           18,400
+ 25     10,000         0           71,900
+ 50     10,000         0          118,300
+\`\`\`
+
+Which change reduces input cost most without changing what the model sees? Select ONE.`,
+    [
+      no('a', 'Move the single breakpoint to the end of the system prompt so caching starts earlier in the prefix.',
+        'Assumes the breakpoint position within the static prefix is the problem.',
+        'The static 10,000 tokens already read from cache; the growing history after the breakpoint is what is billed uncached.',
+        'Fewer tokens are cached than before and the dominant cost is untouched.',
+        'Tool definitions changed per request while the system prompt stayed fixed.'),
+      no('b', 'Send each turn through the Message Batches API so all of the agent\'s input is billed at half price.',
+        'Assumes batch pricing applies to any workload.',
+        'Turns arrive every 20–90 seconds in an interactive loop, and batches have no latency guarantee.',
+        'The agent stalls for minutes or hours between turns.',
+        'The work were independent offline requests with no one waiting on each turn.'),
+      ok('c', 'Add a breakpoint on the latest message each turn so the earlier history is read from cache next turn.',
+        'A rolling breakpoint caches the conversation up to the newest message; next turn that prefix is read at the cache rate, and only the new turn is billed uncached.',
+        'Uncached input grows with history to 118,300 tokens while cache reads stay flat at 10,000.'),
+      no('d', 'Summarize the history every turn so each request stays under about 20,000 input tokens.',
+        'Assumes trimming context is the main way to cut input cost.',
+        'The question asks for savings without changing what the model sees, and summarizing drops detail the agent may need.',
+        'Costs fall, but the agent loses exact earlier details and may repeat or contradict work.',
+        'Sessions were approaching the context window and quality was degrading from overload.'),
+    ],
+    'Cache reads stay flat at 10,000 while uncached history grows each turn.',
+    'In multi-turn conversations, the growing history is the dominant input cost. A rolling breakpoint on the latest message lets each turn reuse everything before it from cache, without changing the content the model receives.',
+    ['api-prompt-caching']),
+
+  q('cost-batch-offline-generation', 'ccdvf-5.3',
+    `Every night a retailer generates product descriptions for about 40,000 new catalog items. Each request is independent: a 300-token instruction, the item's attributes and a 150-word description in reply. The job currently uses the realtime Messages API, takes six hours because of rate limits, and costs are dominated by standard per-token pricing. The merchandising team reviews the descriptions in a weekly batch, so results are needed within two days. Which change gives the largest cost reduction, and roughly how much? Select ONE.`,
+    [
+      ok('a', 'Submit the requests through the Message Batches API, cutting token cost by about half.',
+        'Batch processing is discounted by about 50% for independent requests with no latency requirement, and results return well within the two-day window.',
+        'Requests are independent and results are needed within two days, not in real time.'),
+      no('b', 'Add a cache breakpoint after the 300-token instruction so each request reads it from cache.',
+        'Assumes caching any shared prefix produces large savings.',
+        'The shared instruction is only 300 tokens, likely below the minimum cacheable length and a small share of each request.',
+        'Little or nothing is saved, and the main cost driver is untouched.',
+        'Each request shared a prefix of many thousands of tokens, such as a long style guide.'),
+      no('c', 'Switch to streaming responses so each description finishes sooner and uses fewer tokens.',
+        'Assumes streaming changes token usage or price.',
+        'Streaming changes how output is delivered, not how many tokens are generated or how they are billed.',
+        'The job costs the same and gains nothing a nightly job needs.',
+        'A user were waiting on screen for each description to appear.'),
+      no('d', 'Raise concurrency on the realtime API so the job finishes in two hours instead of six.',
+        'Assumes a shorter run time means a cheaper job.',
+        'Results are needed within two days, so speed is not the goal, and the same tokens are billed at the same price.',
+        'The job finishes sooner and may hit rate limits, at the same cost.',
+        'The descriptions were needed by the next morning and the job overran.'),
+    ],
+    'Independent requests, results needed within two days, and costs dominated by standard per-token pricing.',
+    'The Message Batches API is the standard lever for large, independent, non-urgent workloads: about half the token cost, with results within 24 hours. Caching only helps when there is a substantial shared prefix.',
+    ['api-batch']),
+
+  q('cost-output-tokens-dominant', 'ccdvf-5.3',
+    `A code-review service generates comments on pull requests. Average usage per request is 2,100 input tokens, of which 1,500 are an instruction prefix that is read from cache on almost every call, and 1,800 output tokens. On this model, output tokens cost five times the base input price, and cache reads cost one tenth of it. The downstream system stores only two fields from each response, \`severity\` and \`one_line_summary\`; the model also writes a long free-text rationale that is discarded. Which TWO changes cut cost the most? Select TWO.`,
+    [
+      ok('a', 'Ask for only the severity and one_line_summary fields, dropping the discarded rationale.',
+        'Output is about 9,000 of roughly 9,750 cost units per request, and most of it is the rationale nobody uses, so removing it cuts the dominant driver.',
+        'Only two fields are stored, the rationale is discarded, and output tokens cost five times the base input price.'),
+      no('b', 'Add a second cache breakpoint inside the instruction prefix to raise the cache hit rate.',
+        'Assumes caching is the main lever for any cost problem.',
+        'The prefix is already read from cache on almost every call, and all input is under 10% of cost.',
+        'Little changes, because output tokens dominate the bill.',
+        'Cache hits had been rare and input tokens were the dominant cost.'),
+      ok('c', 'Set a max_tokens budget sized for the two fields, and check stop_reason for truncation.',
+        'A tight output budget caps spend on the expensive output side, and checking stop_reason keeps any truncated reply from being stored as complete.',
+        'Average output is 1,800 tokens though downstream needs only two short fields.'),
+      no('d', 'Move to a larger model tier, which writes more concisely and so uses fewer output tokens.',
+        'Assumes a more capable model produces shorter output.',
+        'The length comes from asking for a rationale that is discarded, and a larger tier costs more per token.',
+        'Cost per token rises while the unused rationale is still written.',
+        'Evaluations had shown the larger tier met the need with far fewer output tokens.'),
+      no('e', 'Shorten the 1,500-token instruction prefix to cut the input tokens sent with each request.',
+        'Assumes input size drives the bill.',
+        'The prefix is already cached at one tenth of the input price; it is a tiny share of cost.',
+        'A few percent is saved at best, and shortening risks behavior changes.',
+        'The prefix were uncached and output were already minimal.'),
+    ],
+    'Output tokens cost five times input, average 1,800 per call, and mostly go to a discarded rationale.',
+    'Find the dominant cost driver before choosing an optimization: here roughly 90% of cost is output, mostly unused text. Requesting only what downstream needs and budgeting output tokens addresses it; caching and prefix trimming target input that is already cheap.',
+    ['api-prompt-caching', 'api-token-counting']),
+
+  q('cost-cache-ttl-gaps', 'ccdvf-5.3',
+    `A legal research assistant sends a 60,000-token case-law bundle as a cached prefix, followed by each lawyer's question. During the working day a query arrives about every 10–15 minutes. The team has confirmed the breakpoint sits right after the bundle and that the prefix is byte-identical on every request. Even so, the usage logs show:
+
+\`\`\`text
+cache_creation_input_tokens: 60000
+cache_read_input_tokens:     0
+\`\`\`
+
+on almost every request. The default cache lifetime is five minutes. Which change fixes this? Select ONE.`,
+    [
+      no('a', 'Move the breakpoint to the end of each lawyer\'s question so more of the request is cached.',
+        'Assumes a later breakpoint caches more and therefore hits more often.',
+        'Each question is unique, so a breakpoint after it creates a prefix that never repeats.',
+        'Every request writes a new cache entry and none is ever read.',
+        'The same question were asked repeatedly against the same bundle.'),
+      ok('b', 'Use the 1-hour cache lifetime so the prefix survives the 10–15 minute gaps between queries.',
+        'The prefix is correct and identical; entries simply expire before the next query. A longer lifetime spans the gaps, so later queries read the bundle from cache.',
+        'Queries arrive every 10–15 minutes against a five-minute default lifetime, with identical prefixes.'),
+      no('c', 'Send the bundle through the Message Batches API so its tokens are billed at half price.',
+        'Assumes the batch discount applies to interactive queries.',
+        'Lawyers are waiting on each answer, and batch results come back asynchronously without a latency guarantee.',
+        'Answers arrive minutes or hours late.',
+        'The questions were collected during the day and answered overnight.'),
+      no('d', 'Split the bundle across four breakpoints so each smaller piece is more likely to stay cached.',
+        'Assumes smaller cache entries last longer.',
+        'Every entry has the same lifetime, so all four pieces still expire during a 10–15 minute gap.',
+        'Four cache writes replace one and reads stay at zero.',
+        'Parts of the bundle changed at different rates and needed separate reuse.'),
+    ],
+    'Identical prefixes, correct breakpoint, but 10–15 minute gaps against a five-minute lifetime.',
+    'When placement and prefix are correct but reads are zero, check timing. A longer cache lifetime costs more per write but pays off when requests are spaced beyond the default lifetime. Exact lifetimes and write multipliers are version-sensitive (note dated 2026-11-30).',
+    ['api-prompt-caching']),
+
+  q('cost-dynamic-field-in-prefix', 'ccdvf-5.3',
+    `A support assistant builds its system prompt from this template, with a cache breakpoint immediately after \`</policies>\`:
+
+\`\`\`text
+You are Acme's support assistant. Current time: {now_iso}. Customer tier: {tier}.
+<policies>
+  ... about 7,000 tokens of policies, identical for every customer ...
+</policies>
+\`\`\`
+
+\`now_iso\` includes seconds. The service handles several requests per second, yet cache reads are almost zero and input tokens dominate cost. The model needs the time and tier to answer correctly. What should the team change? Select ONE.`,
+    [
+      no('a', 'Round the timestamp to the nearest hour so the cached prefix changes much less often.',
+        'Assumes the timestamp\'s precision is the only thing breaking the cache.',
+        'The tier also varies before the policies, so the prefix still differs by customer tier, and it still changes every hour.',
+        'Hit rates improve somewhat, but each tier keeps its own entries and the model gets a less accurate time.',
+        'Only the timestamp varied and hourly precision were acceptable for answers.'),
+      no('b', 'Use the 1-hour cache lifetime so entries survive long enough to be read by later requests.',
+        'Assumes entries are expiring before reuse.',
+        'With several requests per second, entries would be reused quickly if prefixes matched; they never match because of the timestamp.',
+        'Writes cost more and reads stay near zero.',
+        'Identical prefixes arrived with gaps longer than the default lifetime.'),
+      no('c', 'Add a second breakpoint before the policies so at least the opening line is cached.',
+        'Assumes caching the first line salvages part of the prefix.',
+        'The opening line contains the per-second timestamp and tier, so it changes too and is far too short to cache.',
+        'No additional reads occur, and the policies remain uncached.',
+        'A long static block preceded the dynamic fields.'),
+      ok('d', 'Move the time and tier after the cached policies, for example into the user turn.',
+        'Caching matches an exact prefix; placing per-request fields after the static policies makes the 7,000-token block identical for every request, while the model still receives the time and tier.',
+        'The timestamp with seconds and the tier sit before the policies, inside the cached prefix.'),
+    ],
+    'A per-second timestamp and the customer tier sit at the start of the cached prefix.',
+    'Prompt caching matches the exact prefix up to the breakpoint, so any per-request value placed before it makes every prefix unique. Order content from most static to most dynamic and keep variable fields after the last breakpoint.',
+    ['api-prompt-caching']),
+
+  q('cost-quantify-cache-savings', 'ccdvf-5.3',
+    `A team sends a 50,000-token static prefix (system prompt plus reference documents) and a question of about 500 tokens on each request. Traffic is steady at about 2,000 requests per day, with no gap long enough for the cache to expire. They plan to add a cache breakpoint after the prefix. Their pricing sheet says cache writes cost 1.25 times the base input price and cache reads cost 0.1 times. Ignoring output tokens, roughly how much will caching cut their daily input cost? Select ONE.`,
+    [
+      no('a', 'About 10%, because cache reads take one tenth off the base input price.',
+        'Assumes the 0.1 multiplier is a discount rather than the price paid.',
+        'Cache reads cost 0.1 times the base price, so cached tokens are 90% cheaper, not 10%.',
+        'The team badly underestimates the benefit and may not prioritize the change.',
+        'The pricing sheet had listed cache reads at 0.9 times the base input price.'),
+      no('b', 'About 50%, which is the usual discount for cached input on supported models.',
+        'Assumes caching carries the same discount as batch processing.',
+        'The stated multipliers are 1.25 for writes and 0.1 for reads; a 50% figure comes from batch pricing.',
+        'The business case uses the wrong number and misjudges the payoff.',
+        'The team were moving to the Message Batches API rather than adding caching.'),
+      ok('c', 'About 89%, since nearly every prefix token is billed at one tenth of the base price.',
+        'Uncached cost is about 101M token-units a day; with caching it is one write (about 62,500) plus about 10M for reads plus 1M for questions, roughly 11M, an 89% cut.',
+        'The 50,000-token prefix dominates input, traffic never lets the cache expire, and reads cost 0.1 times base.'),
+      no('d', 'Cost rises about 25%, since cached requests are billed at 1.25 times the base price.',
+        'Assumes the write multiplier applies to every request.',
+        'The 1.25 multiplier applies only when the prefix is written; steady traffic means almost every request is a read at 0.1.',
+        'The team rejects a change that would cut input cost by almost nine-tenths.',
+        'Every request had a unique prefix, so each one wrote a new cache entry and none was read.'),
+    ],
+    'The prefix is 99% of input tokens and steady traffic means almost every request reads from cache at 0.1 times.',
+    'Quantify caching by splitting tokens into writes, reads and uncached input. Here one daily write plus about 2,000 reads at 0.1 times the base price leaves about 11% of the original input cost. Check multipliers against current pricing, as they are version-sensitive.',
+    ['api-prompt-caching']),
 ];
