@@ -1569,14 +1569,14 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'When a source call fails, have the subagent return a failure status with the error type, the attempted query, and whether a retry may help.',
+        text: 'When a source call fails, have the subagent return a failure status with the error type and attempted query.',
         correct: true,
         whyItWorks: 'An explicit failure lets the coordinator retry or treat the source as unchecked, instead of receiving what looks like a confirmed absence.',
         supportingClue: 'The subagent caught a 503 and returned an empty success, which downstream agents read as "none found."',
       },
       {
         id: 'b',
-        text: 'Instruct the report writer never to make negative statements of the form "no X was found."',
+        text: 'Instruct the report writer never to make negative statements of the form "no X was found," to avoid false claims.',
         correct: false,
         assumption: 'Negative claims are inherently risky and should be avoided entirely.',
         refutingFact: 'Valid "none found" results are common and useful to clients.',
@@ -1585,7 +1585,7 @@ export const questions: Question[] = [
       },
       {
         id: 'c',
-        text: 'Have the coordinator abort the entire run whenever any subagent reports an error.',
+        text: 'Have the coordinator abort the entire run and alert an analyst whenever any subagent reports an error.',
         correct: false,
         assumption: 'Stopping on any error is the safest way to avoid false statements.',
         refutingFact: 'The problem was a failure disguised as success; once surfaced, a single unavailable source does not make the other findings worthless.',
@@ -1594,7 +1594,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Have the coordinator automatically re-run any subagent that returns empty findings.',
+        text: 'Have the coordinator automatically re-run any subagent that returns empty findings, once, before the report is written.',
         correct: false,
         assumption: 'Empty findings are usually caused by failures, so re-running catches them.',
         refutingFact: 'Valid empty results are common, and the subagent still reports failures as successes.',
@@ -1603,7 +1603,7 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'Require the report to distinguish "checked, none found" from "could not be checked," stating which sources were unavailable.',
+        text: 'Have the report state which sources were unavailable, separating "could not be checked" from "none found."',
         correct: true,
         whyItWorks: 'Clients and analysts can tell a real negative finding from a gap, so an outage leads to a stated limitation instead of a false claim.',
         supportingClue: 'The report asserted "no enforcement actions" when the regulator database had actually been unreachable.',
@@ -1731,7 +1731,7 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Drop the older figure whenever a newer figure exists for the same metric.',
+        text: 'Drop the older figure whenever a newer figure exists for the same metric, so the report shows current values.',
         correct: false,
         assumption: 'Only the latest value matters to the client.',
         refutingFact: 'Many findings lack dates, so the writer often cannot tell which figure is newer, and the change itself can be meaningful.',
@@ -1740,7 +1740,7 @@ export const questions: Question[] = [
       },
       {
         id: 'b',
-        text: 'Average figures from the same company to smooth over reporting differences.',
+        text: 'Average figures from the same company across its publications to smooth over small reporting differences.',
         correct: false,
         assumption: 'Differences between a company\'s own figures are noise.',
         refutingFact: 'The two headcounts are from different dates, about two and a half years apart; the difference reflects change, not noise.',
@@ -1756,14 +1756,14 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'Instruct the writer to present values with different as-of dates as change over time, and flag a conflict only when dates and scope match.',
+        text: 'Have the writer show differently dated values as a trend, flagging conflicts only for same-date, same-scope ones.',
         correct: true,
         whyItWorks: 'The headcount pair becomes "grew from 1,200 (2023) to 1,850 (2025)," while genuine same-date disagreements are still flagged.',
         supportingClue: 'The two headcounts come from April 2023 and September 2025 but were flagged as a conflict.',
       },
       {
         id: 'e',
-        text: 'Stop flagging conflicts when both figures come from the company\'s own publications.',
+        text: 'Stop flagging conflicts when both figures come from the company\'s own publications, since it is the primary source.',
         correct: false,
         assumption: 'A company cannot meaningfully contradict itself, so its own figures never conflict.',
         refutingFact: 'The issue here is a missing time dimension, not who published the figures; a company can issue inconsistent same-period numbers.',
@@ -1789,21 +1789,21 @@ export const questions: Question[] = [
     options: [
       {
         id: 'a',
-        text: 'Supporting sources, each with URL or document ID, page or section, publication date, and the quoted passage.',
+        text: 'Supporting sources, each with URL or document ID, page or section, publication date, and quoted passage.',
         correct: true,
         whyItWorks: 'Per-claim sources with location, date, and quote let analysts trace every sentence back to the exact evidence.',
         supportingClue: 'Analysts must be able to trace any sentence back to the original evidence.',
       },
       {
         id: 'b',
-        text: 'When sources disagree, every value with its own attribution and date plus a conflict flag, not a single reconciled value.',
+        text: 'Each conflicting value with its own attribution and date plus a conflict flag, rather than one merged value.',
         correct: true,
         whyItWorks: 'Keeping each conflicting value with its source and date satisfies the requirement to flag conflicting evidence and lets reviewers judge it.',
         supportingClue: 'Conflicting evidence must be flagged.',
       },
       {
         id: 'c',
-        text: 'A single report-level confidence score the model computes after writing.',
+        text: 'A single report-level confidence score the model computes after writing, shown on the cover page for analysts.',
         correct: false,
         assumption: 'One overall score is a concise way to state uncertainty.',
         refutingFact: 'Uncertainty must be stated per claim, and the model\'s self-reported confidence has not been calibrated.',
@@ -1812,7 +1812,7 @@ export const questions: Question[] = [
       },
       {
         id: 'd',
-        text: 'A merged, deduplicated claim text, with all sources listed together at the end of the report.',
+        text: 'A merged, deduplicated claim text, with all supporting sources listed together in a bibliography at the end.',
         correct: false,
         assumption: 'A bibliography at the end provides enough citation for the report.',
         refutingFact: 'Every material claim must be cited to its source and traceable, which a detached list cannot provide.',
@@ -1821,14 +1821,14 @@ export const questions: Question[] = [
       },
       {
         id: 'e',
-        text: 'An evidence-strength note, such as single-source versus corroborated, and what remains unknown or unresolved.',
+        text: 'An evidence-strength note, such as single-source versus corroborated, and what remains unresolved.',
         correct: true,
         whyItWorks: 'Describing evidence strength in observable terms states uncertainty without relying on uncalibrated confidence numbers.',
         supportingClue: 'Uncertainty must be stated, but self-reported confidence is uncalibrated.',
       },
       {
         id: 'f',
-        text: 'The model\'s self-reported confidence, used to drop low-confidence claims before analyst review.',
+        text: 'The model\'s self-reported confidence for each claim, used to drop low-confidence claims before analyst review.',
         correct: false,
         assumption: 'Filtering weak claims automatically saves analyst time.',
         refutingFact: 'Self-reported confidence has not been calibrated against labeled data.',
