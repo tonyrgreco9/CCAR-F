@@ -54,6 +54,7 @@ export function App() {
       {!inExam ? (
         <header class="topbar">
           <a class="brand" href="#/">Claude Cert Prep</a>
+          <a class="labs-link" href="labs/">Hands-on labs</a>
           <label class="exam-switch">
             <span class="sr-only">Exam</span>
             <select aria-label="Choose exam" value={store.currentExam} onChange={(e: any) => { store.setExam(e.target.value as ExamId); location.hash = '/'; }}>

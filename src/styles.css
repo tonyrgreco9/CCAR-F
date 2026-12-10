@@ -27,6 +27,8 @@ pre.code code { background: none; padding: 0; white-space: pre; }
 
 .topbar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 5; flex-wrap: wrap; }
 .brand { font-weight: 700; text-decoration: none; color: var(--text); margin-right: 8px; }
+.labs-link { text-decoration: none; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); padding: 8px 14px; border-radius: 999px; min-height: 40px; display: inline-flex; align-items: center; }
+.labs-link:hover, .labs-link:focus-visible { background: var(--accent); color: var(--surface); }
 .topbar nav { display: flex; gap: 4px; flex-wrap: wrap; }
 .topbar nav a { text-decoration: none; color: var(--text); padding: 8px 10px; border-radius: 8px; min-height: 40px; display: inline-flex; align-items: center; }
 .topbar nav a[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
