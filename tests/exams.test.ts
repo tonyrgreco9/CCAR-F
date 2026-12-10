@@ -55,7 +55,7 @@ describe('exam content', () => {
   test('links exist for every exam with official, practice and video groups', () => {
     for (const e of EXTRA_EXAMS) {
       const g = EXAM_LINKS[e.id]!;
-      expect(g.map((x) => x.id)).toEqual(['official', 'courses', 'guides', 'practice', 'videos']);
+      expect(g.map((x) => x.id).filter((id) => id !== 'labs')).toEqual(['official', 'courses', 'guides', 'practice', 'videos']); // 'labs' is optional
       const urls = g.flatMap((x) => x.links.map((l) => l.url));
       for (const u of urls) { expect(u.startsWith('https://')).toBe(true); expect(/scribd|dumps|examheist/i.test(u)).toBe(false); }
       expect(g.find((x) => x.id === 'videos')!.links.every((l) => l.url.includes('youtube.com'))).toBe(true);

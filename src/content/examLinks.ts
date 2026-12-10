@@ -59,6 +59,9 @@ export const EXAM_LINKS: Partial<Record<ExamId, LinkGroup[]>> = {
       { title: 'Claude Certified Developer – Foundations prep path (Partner Academy)', url: 'https://anthropic-partners.skilljar.com/path/claude-certified-developer-foundations', note: 'Five courses; lessons need a partner login. See the Developer companion in this app.' },
       ...common,
     ] },
+    { id: 'labs', title: 'Hands-on labs', intro: 'Practice the developer blueprint by building and debugging, not just answering questions.', links: [
+      { title: 'CCDV-F developer lab — eight hands-on benches, one per domain', url: 'https://tonyrgreco9.github.io/CCAR-F/labs/ccdv-f-lab.html', note: 'Fix API requests, price caching and batching, build tools, defend against prompt injection, configure Claude Code hooks, triage traces. Each bench includes runnable Python.' },
+    ] },
     { id: 'courses', title: 'Free Anthropic courses and docs', intro: 'Hands-on background for the developer blueprint.', links: [
       { title: 'Claude Academy — Building with the Claude API', url: 'https://academy.claude.com/courses/building-with-the-claude-api' },
       { title: 'Claude Academy — Introduction to Model Context Protocol', url: 'https://academy.claude.com/courses/introduction-to-model-context-protocol' },
